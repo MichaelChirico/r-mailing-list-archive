@@ -1,0 +1,2603 @@
+From dy323 @end|ng |rom c@m@@c@uk  Thu Nov  5 15:44:33 2026
+From: dy323 @end|ng |rom c@m@@c@uk (Dong Yin)
+Date: Thu, 5 Nov 2026 14:44:33 +0000
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+Message-ID: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+
+An embedded and charset-unspecified text was scrubbed...
+Name: ehg191-lookup.diff.txt
+URL: <https://stat.ethz.ch/pipermail/r-devel/attachments/20261105/f1a77502/attachment.txt>
+
+From m@rc_@chw@rtz @end|ng |rom me@com  Thu Nov  5 16:14:57 2026
+From: m@rc_@chw@rtz @end|ng |rom me@com (Marc Schwartz)
+Date: Thu, 5 Nov 2026 10:14:57 -0500
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+Message-ID: <9A109C4C-6E66-4B74-9B73-2B4FE154BD90@me.com>
+
+Hi Don,
+
+The inline images in your original post resulted in the message body exceeding the size limit for posts to the list, which is 128 kb. Your original message was around 700 kb, which I unfortunately did not note until after the fact when approving it.
+
+As a result, the list software filtered the rest of the body content of your post, leaving only the patch text file attachment.
+
+Please re-send your original post to the list, preferably in plain text format, rather than HTML, and most importantly, ensure that the total size of the body of your message is below 128 kb, by notably reducing the size of the inline image files.
+
+You can exclude the image from your editor of the diff, since that content is already in the diff text file attachment. Doing so will save message body size, leaving only your plots of the performance timing, which you will also need to reduce the size of to stay under 128 kb total.
+
+Thanks,
+
+Marc Schwartz
+
+
+From dy323 @end|ng |rom c@m@@c@uk  Thu Nov  5 16:22:48 2026
+From: dy323 @end|ng |rom c@m@@c@uk (Dong Yin)
+Date: Thu, 5 Nov 2026 15:22:48 +0000
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+Message-ID: <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+
+Sorry, it looks like the list stripped the text of my previous message, so here it is again without the images.
+
+I am a student working on neuroimaging. I found a repeated linear search in ehg191 that makes predict.loess(se = TRUE) much slower than it needs to be. It is still present in R-devel r90840 (src/library/stats/src/loessf.f, lines 799 to 809).
+
+For every training observation and every k-d tree vertex, the routine scans that vertex's neighbour list backwards, so with a fixed span the search work grows with n squared. This is the path ggplot2's geom_smooth(method = "loess") takes by default, since it draws a confidence band, so I suspect quite a few people wait on it without knowing why.
+
+The proof of concept (ehg191-lookup.diff.txt, attached to my previous message: https://stat.ethz.ch/pipermail/r-devel/attachments/20261105/f1a77502/attachment.txt) builds the inverse neighbour positions once and replaces the scan with a lookup.
+
+On an Apple M4 chip, predicting at 80 points with n = 40,000 and span = 0.5 took 24.2 s before and 0.22 s after (medians of three paired runs). L and the full prediction result were bit for bit identical in every timing configuration and in 1,000 random configurations with one to three predictors, and 24 further fits, including statistics = "exact", were identical too.
+
+I think the slow part can be reproduced with:
+
+set.seed(20261105)
+n <- 20000L
+x <- runif(n, -3, 3)
+y <- sin(x) + rnorm(n, sd = 0.35)
+f <- loess(y ~ x)
+nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+system.time(predict(f, nd, se = TRUE))
+
+I rebuilt the trunk loess.R, loessc.c and loessf.f, unchanged and patched, under R 4.5.2 on macOS arm64.
+
+Would this be worth turning into a proper patch with a regression test? I would be glad of advice on how you would prefer the workspace to be allocated.
+
+Thanks,
+Don
+
+________________________________
+From: Dong Yin
+Sent: Thursday, 05 November 2026 14:44:33
+To: r-devel at r-project.org <r-devel at r-project.org>
+Cc: Y. Fang <yf346 at cam.ac.uk>
+Subject: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+
+Hi all,
+
+I am a student working on NeuroImaging. I found a repeated linear search in ehg191 that makes predict.loess(se = TRUE) much slower than it needs to be. It is still present in R-devel r90840 (src/library/stats/src/loessf.f, lines 799 to 809).
+
+so, for every training observation and every k-d tree vertex, the routine scans that vertex's neighbour list backwards, so with a fixed span the search work grows with n squared. This is the path ggplot2's geom_smooth(method = "loess") takes by default, since it draws a confidence band, so I suspect quite a few people wait on it without knowing why
+
+The attached POC builds the inverse neighbour positions once and replaces the scan with a lookup. The change in loessf.f is:
+
+
+
+On an apple m4 chip, predicting at 80 points with n = 40,000 and span = 0.5 took 24.2 s before and 0.22 s after (medians of three paired runs).
+
+L and the full prediction result were bit for bit identical in every timing configuration and in 1,000 random configurations with one to three predictors, and 24 further fits, including statistics = "exact", were identical too
+
+
+
+I think the slow part can be reproduced with:
+
+set.seed(20261105)
+n <- 20000L
+x <- runif(n, -3, 3)
+y <- sin(x) + rnorm(n, sd = 0.35)
+f <- loess(y ~ x)
+nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+system.time(predict(f, nd, se = TRUE))
+
+I rebuilt the trunk loess.R, loessc.c and loessf.f, unchanged and patched, under R 4.5.2 on macOS arm64
+
+Would this be worth turning into a proper patch with a regression test or some Pls? I would be glad of advice on how you would prefer the workspace to be allocated.
+
+Thanks,
+Don
+
+	[[alternative HTML version deleted]]
+
+
+From tdhock5 @end|ng |rom gm@||@com  Thu Nov  5 21:28:18 2026
+From: tdhock5 @end|ng |rom gm@||@com (Toby Hocking)
+Date: Thu, 5 Nov 2026 15:28:18 -0500
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+Message-ID: <CALK03d0V0oL-e1b04HvWmgE42Q1FEw2_Tfyxk3CeW4mzXAL9jg@mail.gmail.com>
+
+Hi, I was interested in the asymptotic complexity so I tried adapting
+your example code using R-devel, and I got a result that looks like
+linear memory, but for time it looks more like cubic than quadratic:
+https://github.com/tdhock/atime/issues/135#issuecomment-6668217045
+
+Then I tried applying your patch, and I get an error at N=39810:
+
+Error in predLoess(object$y, object$x, newx = if (is.null(newdata))
+object$x else if (is.data.frame(newdata))
+as.matrix(model.frame(delete.response(terms(object)),  (from
+atime-135.R#1) :
+  workspace required (2377642345) is too large probably because of
+setting 'se = TRUE'.
+
+Is that expected? (your patch uses a lot more memory?)
+
+Toby Hocking
+
+On Thu, Nov 5, 2026 at 11:51?AM Dong Yin via R-devel
+<r-devel at r-project.org> wrote:
+>
+> Sorry, it looks like the list stripped the text of my previous message, so here it is again without the images.
+>
+> I am a student working on neuroimaging. I found a repeated linear search in ehg191 that makes predict.loess(se = TRUE) much slower than it needs to be. It is still present in R-devel r90840 (src/library/stats/src/loessf.f, lines 799 to 809).
+>
+> For every training observation and every k-d tree vertex, the routine scans that vertex's neighbour list backwards, so with a fixed span the search work grows with n squared. This is the path ggplot2's geom_smooth(method = "loess") takes by default, since it draws a confidence band, so I suspect quite a few people wait on it without knowing why.
+>
+> The proof of concept (ehg191-lookup.diff.txt, attached to my previous message: https://stat.ethz.ch/pipermail/r-devel/attachments/20261105/f1a77502/attachment.txt) builds the inverse neighbour positions once and replaces the scan with a lookup.
+>
+> On an Apple M4 chip, predicting at 80 points with n = 40,000 and span = 0.5 took 24.2 s before and 0.22 s after (medians of three paired runs). L and the full prediction result were bit for bit identical in every timing configuration and in 1,000 random configurations with one to three predictors, and 24 further fits, including statistics = "exact", were identical too.
+>
+> I think the slow part can be reproduced with:
+>
+> set.seed(20261105)
+> n <- 20000L
+> x <- runif(n, -3, 3)
+> y <- sin(x) + rnorm(n, sd = 0.35)
+> f <- loess(y ~ x)
+> nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+> system.time(predict(f, nd, se = TRUE))
+>
+> I rebuilt the trunk loess.R, loessc.c and loessf.f, unchanged and patched, under R 4.5.2 on macOS arm64.
+>
+> Would this be worth turning into a proper patch with a regression test? I would be glad of advice on how you would prefer the workspace to be allocated.
+>
+> Thanks,
+> Don
+>
+> ________________________________
+> From: Dong Yin
+> Sent: Thursday, 05 November 2026 14:44:33
+> To: r-devel at r-project.org <r-devel at r-project.org>
+> Cc: Y. Fang <yf346 at cam.ac.uk>
+> Subject: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+>
+> Hi all,
+>
+> I am a student working on NeuroImaging. I found a repeated linear search in ehg191 that makes predict.loess(se = TRUE) much slower than it needs to be. It is still present in R-devel r90840 (src/library/stats/src/loessf.f, lines 799 to 809).
+>
+> so, for every training observation and every k-d tree vertex, the routine scans that vertex's neighbour list backwards, so with a fixed span the search work grows with n squared. This is the path ggplot2's geom_smooth(method = "loess") takes by default, since it draws a confidence band, so I suspect quite a few people wait on it without knowing why
+>
+> The attached POC builds the inverse neighbour positions once and replaces the scan with a lookup. The change in loessf.f is:
+>
+>
+>
+> On an apple m4 chip, predicting at 80 points with n = 40,000 and span = 0.5 took 24.2 s before and 0.22 s after (medians of three paired runs).
+>
+> L and the full prediction result were bit for bit identical in every timing configuration and in 1,000 random configurations with one to three predictors, and 24 further fits, including statistics = "exact", were identical too
+>
+>
+>
+> I think the slow part can be reproduced with:
+>
+> set.seed(20261105)
+> n <- 20000L
+> x <- runif(n, -3, 3)
+> y <- sin(x) + rnorm(n, sd = 0.35)
+> f <- loess(y ~ x)
+> nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+> system.time(predict(f, nd, se = TRUE))
+>
+> I rebuilt the trunk loess.R, loessc.c and loessf.f, unchanged and patched, under R 4.5.2 on macOS arm64
+>
+> Would this be worth turning into a proper patch with a regression test or some Pls? I would be glad of advice on how you would prefer the workspace to be allocated.
+>
+> Thanks,
+> Don
+>
+>         [[alternative HTML version deleted]]
+>
+> ______________________________________________
+> R-devel at r-project.org mailing list
+> https://stat.ethz.ch/mailman/listinfo/r-devel
+
+
+From dy323 @end|ng |rom c@m@@c@uk  Thu Nov  5 22:00:42 2026
+From: dy323 @end|ng |rom c@m@@c@uk (Dong Yin)
+Date: Thu, 5 Nov 2026 21:00:42 +0000
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <LO7P265MB195223142C012814DAA59E1CD8A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223142C012814DAA59E1CD8A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+Message-ID: <LO7P265MB19522342D561EFDB5174206EB0A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+
+Hi Toby and all,
+
+The list rejected my last message because of the images (again, sorry), so here it is again in text for everyone else. Toby, sorry for the duplicate.
+
+I don't think the error comes from the patch. Stock R 4.5.2 and the unpatched trunk sources stop with the same message, and the same number, at N = 39810:
+
+workspace required (2377642345) is too large probably because of setting 'se = TRUE'.
+
+With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800. Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+
+The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000.
+
+On the scaling: unpatched predict took 0.08, 1.1, 5.2 and 24.2 s for N = 5,000, 10,000, 20,000 and 40,000 at span = 0.5. So below 10,000 it is much steeper than quadratic for me too, then close to quadratic up to 40,000. I'm not sure yet where the extra at small N comes from.
+
+Thanks,
+Don
+
+________________________________
+From: Dong Yin <dy323 at cam.ac.uk>
+Sent: Thursday, 05 November 2026 20:58:16
+To: tdhock5 at gmail.com <tdhock5 at gmail.com>
+Cc: r-devel at r-project.org <r-devel at r-project.org>
+Subject: RE: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+
+Hi Toby,
+
+Thanks for trying it! I don't think the error comes from the patch. Stock R 4.5.2 stops with the same message, and the same number, at N = 39810:
+
+
+
+With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800 (panel B below). Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+
+The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000. well? i wonder
+
+Your plot made me look at the scaling again (panel A). Below N = 10,000 it is much steeper than quadratic for me too, then close to quadratic from 10,000 to 40,000. I'm not sure yet where the extra at small N comes from.
+
+
+
+Thanks,
+Don
+
+________________________________
+From: Dong Yin <dy323 at cam.ac.uk>
+Sent: Thursday, 05 November 2026 15:22:48
+To: r-devel at r-project.org <r-devel at r-project.org>
+Subject: RE: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+
+Sorry, it looks like the list stripped the text of my previous message, so here it is again without the images.
+
+I am a student working on neuroimaging. I found a repeated linear search in ehg191 that makes predict.loess(se = TRUE) much slower than it needs to be. It is still present in R-devel r90840 (src/library/stats/src/loessf.f, lines 799 to 809).
+
+For every training observation and every k-d tree vertex, the routine scans that vertex's neighbour list backwards, so with a fixed span the search work grows with n squared. This is the path ggplot2's geom_smooth(method = "loess") takes by default, since it draws a confidence band, so I suspect quite a few people wait on it without knowing why.
+
+The proof of concept (ehg191-lookup.diff.txt, attached to my previous message: https://stat.ethz.ch/pipermail/r-devel/attachments/20261105/f1a77502/attachment.txt) builds the inverse neighbour positions once and replaces the scan with a lookup.
+
+On an Apple M4 chip, predicting at 80 points with n = 40,000 and span = 0.5 took 24.2 s before and 0.22 s after (medians of three paired runs). L and the full prediction result were bit for bit identical in every timing configuration and in 1,000 random configurations with one to three predictors, and 24 further fits, including statistics = "exact", were identical too.
+
+I think the slow part can be reproduced with:
+
+set.seed(20261105)
+n <- 20000L
+x <- runif(n, -3, 3)
+y <- sin(x) + rnorm(n, sd = 0.35)
+f <- loess(y ~ x)
+nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+system.time(predict(f, nd, se = TRUE))
+
+I rebuilt the trunk loess.R, loessc.c and loessf.f, unchanged and patched, under R 4.5.2 on macOS arm64.
+
+Would this be worth turning into a proper patch with a regression test? I would be glad of advice on how you would prefer the workspace to be allocated.
+
+Thanks,
+Don
+
+________________________________
+From: Dong Yin
+Sent: Thursday, 05 November 2026 14:44:33
+To: r-devel at r-project.org <r-devel at r-project.org>
+Cc: Y. Fang <yf346 at cam.ac.uk>
+Subject: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+
+Hi all,
+
+I am a student working on NeuroImaging. I found a repeated linear search in ehg191 that makes predict.loess(se = TRUE) much slower than it needs to be. It is still present in R-devel r90840 (src/library/stats/src/loessf.f, lines 799 to 809).
+
+so, for every training observation and every k-d tree vertex, the routine scans that vertex's neighbour list backwards, so with a fixed span the search work grows with n squared. This is the path ggplot2's geom_smooth(method = "loess") takes by default, since it draws a confidence band, so I suspect quite a few people wait on it without knowing why
+
+The attached POC builds the inverse neighbour positions once and replaces the scan with a lookup. The change in loessf.f is:
+
+
+
+On an apple m4 chip, predicting at 80 points with n = 40,000 and span = 0.5 took 24.2 s before and 0.22 s after (medians of three paired runs).
+
+L and the full prediction result were bit for bit identical in every timing configuration and in 1,000 random configurations with one to three predictors, and 24 further fits, including statistics = "exact", were identical too
+
+
+
+I think the slow part can be reproduced with:
+
+set.seed(20261105)
+n <- 20000L
+x <- runif(n, -3, 3)
+y <- sin(x) + rnorm(n, sd = 0.35)
+f <- loess(y ~ x)
+nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+system.time(predict(f, nd, se = TRUE))
+
+I rebuilt the trunk loess.R, loessc.c and loessf.f, unchanged and patched, under R 4.5.2 on macOS arm64
+
+Would this be worth turning into a proper patch with a regression test or some Pls? I would be glad of advice on how you would prefer the workspace to be allocated.
+
+Thanks,
+Don
+
+	[[alternative HTML version deleted]]
+
+
+From Kr|@ten@Ke||y @end|ng |rom co|or@do@edu  Fri Nov  6 02:43:19 2026
+From: Kr|@ten@Ke||y @end|ng |rom co|or@do@edu (Kristen Kelly)
+Date: Fri, 6 Nov 2026 01:43:19 +0000
+Subject: [Rd] Potential feature request: Option to warn about
+ misspelled/non-existent (not partial) names with data.frames and $
+Message-ID: <SJ0PR03MB583943813BBF4D0CD91C98E192762@SJ0PR03MB5839.namprd03.prod.outlook.com>
+
+Hello,
+
+I hope I am writing to the correct list. I am hoping to make a feature request for R, and I found a guide that says to write to r-devel first to check if there is support for the idea.
+
+The feature I want to suggest is an option similar to options(warnPartialMatchDollar=TRUE), but for cases where rather than being a partial match, the variable name is misspelled or simply doesn?t exist and attempting to use it produces NULL.
+
+This behavior of $ can sometimes lead to unexpected outcomes, as demonstrated below:
+
+dat <- data.frame(column1=1:3,column2=NA)
+stopifnot(!any(is.na(dat$coluumn2)))
+stopifnot(sum(dat$coluumn1) < 2)
+
+In both cases, the data.frame returning NULL with a misspelled column name leads to the check in the stopifnot() silently succeeding with no warning that anything might be wrong.
+
+I know there are reasons why $ returns NULL, and I?m not suggesting changing that. Just possibly adding an option, something like options(warnNonexistDollar=TRUE), that people could turn on if they would find it helpful to get a warning in cases like the example above.
+
+Is this something that?s likely to have enough support to be worth submitting as a feature request?
+
+Thank you,
+Kristen
+
+	[[alternative HTML version deleted]]
+
+
+From m@ech|er @end|ng |rom @t@t@m@th@ethz@ch  Fri Nov  6 17:20:09 2026
+From: m@ech|er @end|ng |rom @t@t@m@th@ethz@ch (Martin Maechler)
+Date: Fri, 6 Nov 2026 17:20:09 +0100
+Subject: [Rd] stopifnot(<empty>) was "Potential feature request: Option to
+ warn ... with data.frames and $"
+In-Reply-To: <fake-VM-id.f137e3424c2f778b7d374c71cdb011bc@talos.iv>
+References: <SJ0PR03MB583943813BBF4D0CD91C98E192762@SJ0PR03MB5839.namprd03.prod.outlook.com>
+Message-ID: <27373.65081.863904.995560@stat.math.ethz.ch>
+
+>>>>> Kristen Kelly via R-devel 
+>>>>>     on Fri, 6 Nov 2026 01:43:19 +0000 writes:
+
+    > Hello,
+    > I hope I am writing to the correct list. I am hoping to make a feature request for R, and I found a guide that says to write to r-devel first to check if there is support for the idea.
+
+    > The feature I want to suggest is an option similar to options(warnPartialMatchDollar=TRUE), but for cases where rather than being a partial match, the variable name is misspelled or simply doesn?t exist and attempting to use it produces NULL.
+
+    > This behavior of $ can sometimes lead to unexpected outcomes, as demonstrated below:
+
+    > dat <- data.frame(column1=1:3,column2=NA)
+    > stopifnot(!any(is.na(dat$coluumn2)))
+    > stopifnot(sum(dat$coluumn1) < 2)
+
+    > In both cases, the data.frame returning NULL with a misspelled column name leads to the check in the stopifnot() silently succeeding with no warning that anything might be wrong.
+
+    > I know there are reasons why $ returns NULL, and I?m not suggesting changing that. Just possibly adding an option, something like options(warnNonexistDollar=TRUE), that people could turn on if they would find it helpful to get a warning in cases like the example above.
+
+    > Is this something that?s likely to have enough support to be worth submitting as a feature request?
+
+    > Thank you,
+    > Kristen
+
+Thank you, Kirsten,
+
+for opening an interesting issue.
+Personally I'm guessing that such a warning may not be very
+useful as I expect it to be triggered too often.
+Notably it has been a "trick" already in S, S-plus, for a really
+fast test if a list component to be present,
+to have something like
+
+   if(!is.null(cm <- mylist$comp)) {
+     .....
+     <work with> `cm`
+     .....
+   } else { 
+     ## work without `cm`, in some cases just
+     stop("component `comp` does not exist -- cannot do xyz")
+   }
+
+*HOWEVER*, I think the problem you really may want to solve
+is the use inside stopifnot():
+
+The "problem" is that    all( logical(0) )  is TRUE
+and _should_ be {all elements of the empty set are TRUE .. etc},
+i.e., the "problem" is the specification of the  stopifnot()
+function --- I added to R a *long* time ago, that it can and
+often should be used "vectorized", i.e.,
+
+  stopifnot( x == y )
+
+should be 'fine' (in simple vector/matrix/array cases)  when x
+and y have the same lengths and all their corresponding elements
+x[i], y[i]  are equal.
+
+Hence stopifnot() uses internally code which may be simplified to
+all(x == y).
+
+Really experienced R users (say 0.025% of all ;-) of course are
+aware of that .. but it may still be considered "dangerous"
+behaviour, a really bad case being
+
+    stopifnot(dim(x) == dim(y))
+
+to check if two matrices (or arrays) are compatible.  If one of
+x or y is accidentally a vector instead of a matrix, the above
+never signals the desired error.
+
+Hence, for many years, I have mused about, but never posted (nor
+even discussed IIRC within the R core team ..)
+an official proposal to eventually *change* stopifnot's default
+behavior, and to eventually *warn* when its call to all(.) would be applied to
+an object of length 0.
+Again this makes too many uses unuseful, so I have had (starting from
+on April 13, 2020) a new argument to stopifnot, which *indeed*
+is tweakable by a new option, as you can see:
+
+stopifnot <- function(..., exprs, exprObject, local = TRUE,
+                      allow.logical0 = getOption("stopifnot_allow.logical0", TRUE))
+{ ## allow.logical0=TRUE: compatible w/ R <= 4.6.x; to become FALSE; at first in '--as-cran' !
+
+    ..............................
+    ..............................
+    <.... some 'allow.logical0' hack in the branch for
+    stopifnot(exprs = { ......
+    } )
+    ....>
+    ..............................
+    ..............................
+
+    allTRUE <- if(allow.logical0)
+		   function(x)              is.logical(x) && !anyNA(x) && all(x)
+	       else
+		   function(x) length(x) && is.logical(x) && !anyNA(x) && all(x)
+
+    ... and then
+
+    for (i in seq_len(n)) {
+	r <- ...elt(i)
+	if(!allTRUE(r)) {
+           ............ 
+           ............ 
+	   stop(..............)
+	   .........
+       }
+    }
+    invisible()
+} # end { stopifnot() definition }
+
+Once I've started using this  in my "hacked" version of R-devel,
+*and* set the
+
+   options(stopifnot_allow.logical0 = FALSE)
+
+I did need to add manually   `allow.logical0 = TRUE`
+to *some* stopifnot() calls in my R code (in my packages and scripts)
+and to R-core's code in base R {i.e., in the above "hacked"
+branch of R-devel}.
+
+I vaguely remember (but am not sure, not remembering details)
+that the updated stopifnot() -- without setting the new option
+still had some rare hickups, but I really don't remember and
+also somewhat doubt my vague memory...
+
+Maybe I should open an R bugzilla "wishlist" for this,
+with my full current patch for such an enhanced stopifnot().
+
+In any case, your issue would be solved either by explicitly adding
+  allow.logical0 = FALSE
+to your stopifnot() calls involving  ` <datafr>$<comp> `
+or by setting the above options(stopif... = FALSE)
+
+What do others think - about such an option for stopifnot()?
+
+With a repeated thank you for raising the issue,
+Martin
+
+
+--
+Martin M?chler
+R Core team and ETH Zurich
+
+
+From ht @end|ng |rom he@therturner@net  Fri Nov  6 18:08:05 2026
+From: ht @end|ng |rom he@therturner@net (Heather Turner)
+Date: Fri, 06 Nov 2026 17:08:05 +0000
+Subject: [Rd] R Project Sprint 2027, 3 days in week of Apr 12,
+ Boston | Virtual
+Message-ID: <106412f1-ea24-4351-bc9b-64e8aa476ff3@app.fastmail.com>
+
+Dear All,
+
+A hybrid R Project Sprint will be held in Boston, USA, for 3 days in the week of April 12, exact dates TBD.
+
+Join this collaborative event to work on contributions to the code and documentation of base R, or to infrastructure that supports such contribution. 
+
+Travel funding is available for this event. Limited places are available for novice and experienced contributors to participate in person or online.
+
+Applications open now:
+https://contributor.r-project.org/r-project-sprint-2027
+We particularly encourage applications from Africa, the Middle East and Asia.
+
+**Deadline: Friday 4 December (midnight Anywhere on Earth).**
+
+Best wishes,
+
+Heather
+	[[alternative HTML version deleted]]
+
+
+From Kr|@ten@Ke||y @end|ng |rom co|or@do@edu  Fri Nov  6 19:41:16 2026
+From: Kr|@ten@Ke||y @end|ng |rom co|or@do@edu (Kristen Kelly)
+Date: Fri, 6 Nov 2026 18:41:16 +0000
+Subject: [Rd] 
+ stopifnot(<empty>) was "Potential feature request: Option to
+ warn ... with data.frames and $"
+In-Reply-To: <27373.65081.863904.995560@stat.math.ethz.ch>
+References: <SJ0PR03MB583943813BBF4D0CD91C98E192762@SJ0PR03MB5839.namprd03.prod.outlook.com>
+ <27373.65081.863904.995560@stat.math.ethz.ch>
+Message-ID: <SJ0PR03MB58397D3DC24144B98022DE6F92762@SJ0PR03MB5839.namprd03.prod.outlook.com>
+
+Thanks Martin!
+
+I definitely think the option for stopifnot() would help with the the first example I gave.
+
+But the problem runs deeper than just stopifnot(). In the second example, the problem is that sum(dat$coluumn1) is 0. So stopifnot() is receiving a perfectly legitimate test that 0 < 2. This would also be a problem outside of stopifnot(), eg. someone might assign x <- sum(dat$coluum1) and then try to use x for further calculations.
+
+There are probably also other R functions besides stopifnot() and sum() that also silently do weird things with no warning when $ unexpectedly returns NULL due to typos.
+
+Personally, I would rather see the warnings for mistyped/non-existent column names with $ than not, even if it meant seeing some extra warnings. Better that than having typos cause incorrect results in analyses with no warning. Having it be a settable option (similar to warnPartialMatchDollar) would let each user make that choice for themselves.
+
+Kristen
+
+
+
+From: Martin Maechler <maechler at stat.math.ethz.ch>
+Date: Friday, November 6, 2026 at 11:20?AM
+To: Kristen Kelly <Kristen.Kelly at colorado.edu>
+Cc: R Development List <R-devel at r-project.org>
+Subject: stopifnot(<empty>) was "Potential feature request: Option to warn ... with data.frames and $"
+[External email - use caution]
+
+
+>>>>> Kristen Kelly via R-devel
+>>>>>     on Fri, 6 Nov 2026 01:43:19 +0000 writes:
+
+    > Hello,
+    > I hope I am writing to the correct list. I am hoping to make a feature request for R, and I found a guide that says to write to r-devel first to check if there is support for the idea.
+
+    > The feature I want to suggest is an option similar to options(warnPartialMatchDollar=TRUE), but for cases where rather than being a partial match, the variable name is misspelled or simply doesn?t exist and attempting to use it produces NULL.
+
+    > This behavior of $ can sometimes lead to unexpected outcomes, as demonstrated below:
+
+    > dat <- data.frame(column1=1:3,column2=NA)
+    > stopifnot(!any(is.na(dat$coluumn2)))
+    > stopifnot(sum(dat$coluumn1) < 2)
+
+    > In both cases, the data.frame returning NULL with a misspelled column name leads to the check in the stopifnot() silently succeeding with no warning that anything might be wrong.
+
+    > I know there are reasons why $ returns NULL, and I?m not suggesting changing that. Just possibly adding an option, something like options(warnNonexistDollar=TRUE), that people could turn on if they would find it helpful to get a warning in cases like the example above.
+
+    > Is this something that?s likely to have enough support to be worth submitting as a feature request?
+
+    > Thank you,
+    > Kristen
+
+Thank you, Kirsten,
+
+for opening an interesting issue.
+Personally I'm guessing that such a warning may not be very
+useful as I expect it to be triggered too often.
+Notably it has been a "trick" already in S, S-plus, for a really
+fast test if a list component to be present,
+to have something like
+
+   if(!is.null(cm <- mylist$comp)) {
+     .....
+     <work with> `cm`
+     .....
+   } else {
+     ## work without `cm`, in some cases just
+     stop("component `comp` does not exist -- cannot do xyz")
+   }
+
+*HOWEVER*, I think the problem you really may want to solve
+is the use inside stopifnot():
+
+The "problem" is that    all( logical(0) )  is TRUE
+and _should_ be {all elements of the empty set are TRUE .. etc},
+i.e., the "problem" is the specification of the  stopifnot()
+function --- I added to R a *long* time ago, that it can and
+often should be used "vectorized", i.e.,
+
+  stopifnot( x == y )
+
+should be 'fine' (in simple vector/matrix/array cases)  when x
+and y have the same lengths and all their corresponding elements
+x[i], y[i]  are equal.
+
+Hence stopifnot() uses internally code which may be simplified to
+all(x == y).
+
+Really experienced R users (say 0.025% of all ;-) of course are
+aware of that .. but it may still be considered "dangerous"
+behaviour, a really bad case being
+
+    stopifnot(dim(x) == dim(y))
+
+to check if two matrices (or arrays) are compatible.  If one of
+x or y is accidentally a vector instead of a matrix, the above
+never signals the desired error.
+
+Hence, for many years, I have mused about, but never posted (nor
+even discussed IIRC within the R core team ..)
+an official proposal to eventually *change* stopifnot's default
+behavior, and to eventually *warn* when its call to all(.) would be applied to
+an object of length 0.
+Again this makes too many uses unuseful, so I have had (starting from
+on April 13, 2020) a new argument to stopifnot, which *indeed*
+is tweakable by a new option, as you can see:
+
+stopifnot <- function(..., exprs, exprObject, local = TRUE,
+                      allow.logical0 = getOption("stopifnot_allow.logical0", TRUE))
+{ ## allow.logical0=TRUE: compatible w/ R <= 4.6.x; to become FALSE; at first in '--as-cran' !
+
+    ..............................
+    ..............................
+    <.... some 'allow.logical0' hack in the branch for
+    stopifnot(exprs = { ......
+    } )
+    ....>
+    ..............................
+    ..............................
+
+    allTRUE <- if(allow.logical0)
+                   function(x)              is.logical(x) && !anyNA(x) && all(x)
+               else
+                   function(x) length(x) && is.logical(x) && !anyNA(x) && all(x)
+
+    ... and then
+
+    for (i in seq_len(n)) {
+        r <- ...elt(i)
+        if(!allTRUE(r)) {
+           ............
+           ............
+           stop(..............)
+           .........
+       }
+    }
+    invisible()
+} # end { stopifnot() definition }
+
+Once I've started using this  in my "hacked" version of R-devel,
+*and* set the
+
+   options(stopifnot_allow.logical0 = FALSE)
+
+I did need to add manually   `allow.logical0 = TRUE`
+to *some* stopifnot() calls in my R code (in my packages and scripts)
+and to R-core's code in base R {i.e., in the above "hacked"
+branch of R-devel}.
+
+I vaguely remember (but am not sure, not remembering details)
+that the updated stopifnot() -- without setting the new option
+still had some rare hickups, but I really don't remember and
+also somewhat doubt my vague memory...
+
+Maybe I should open an R bugzilla "wishlist" for this,
+with my full current patch for such an enhanced stopifnot().
+
+In any case, your issue would be solved either by explicitly adding
+  allow.logical0 = FALSE
+to your stopifnot() calls involving  ` <datafr>$<comp> `
+or by setting the above options(stopif... = FALSE)
+
+What do others think - about such an option for stopifnot()?
+
+With a repeated thank you for raising the issue,
+Martin
+
+
+--
+Martin M?chler
+R Core team and ETH Zurich
+
+	[[alternative HTML version deleted]]
+
+
+From tdhock5 @end|ng |rom gm@||@com  Fri Nov  6 20:03:32 2026
+From: tdhock5 @end|ng |rom gm@||@com (Toby Hocking)
+Date: Fri, 6 Nov 2026 14:03:32 -0500
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <LO7P265MB19522342D561EFDB5174206EB0A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223142C012814DAA59E1CD8A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB19522342D561EFDB5174206EB0A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+Message-ID: <CALK03d2FSTXptvsR6CUXOKUouzkKf27XDXxMTh+r7y6GGrRk8Q@mail.gmail.com>
+
+Thanks for the response Don. That is interesting.
+I tried the span=0.5 but still error on my end.
+Decreasing the atime seconds.limit from 1 to 0.1 gives an encouraging
+result which looks log linear though
+https://github.com/tdhock/atime/issues/135#issuecomment-6692949103
+
+The improvement would be more convincing if we could run the two
+versions side by side in the same R session.
+Can you make a patch with a new argument, like predict(cache=TRUE) for
+your new version and FALSE for the old version? That way we could run
+both in the same R session to more obviously see the improvements.
+
+On Thu, Nov 5, 2026 at 4:00?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+>
+> Hi Toby and all,
+>
+> The list rejected my last message because of the images (again, sorry), so here it is again in text for everyone else. Toby, sorry for the duplicate.
+>
+> I don't think the error comes from the patch. Stock R 4.5.2 and the unpatched trunk sources stop with the same message, and the same number, at N = 39810:
+>
+> workspace required (2377642345) is too large probably because of setting 'se = TRUE'.
+>
+> With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800. Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+>
+> The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000.
+>
+> On the scaling: unpatched predict took 0.08, 1.1, 5.2 and 24.2 s for N = 5,000, 10,000, 20,000 and 40,000 at span = 0.5. So below 10,000 it is much steeper than quadratic for me too, then close to quadratic up to 40,000. I'm not sure yet where the extra at small N comes from.
+>
+> Thanks,
+> Don
+>
+> ________________________________
+> From: Dong Yin <dy323 at cam.ac.uk>
+> Sent: Thursday, 05 November 2026 20:58:16
+> To: tdhock5 at gmail.com <tdhock5 at gmail.com>
+> Cc: r-devel at r-project.org <r-devel at r-project.org>
+> Subject: RE: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+>
+> Hi Toby,
+>
+> Thanks for trying it! I don't think the error comes from the patch. Stock R 4.5.2 stops with the same message, and the same number, at N = 39810:
+>
+>
+>
+> With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800 (panel B below). Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+>
+> The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000. well? i wonder
+>
+> Your plot made me look at the scaling again (panel A). Below N = 10,000 it is much steeper than quadratic for me too, then close to quadratic from 10,000 to 40,000. I'm not sure yet where the extra at small N comes from.
+>
+>
+>
+> Thanks,
+> Don
+>
+> ________________________________
+> From: Dong Yin <dy323 at cam.ac.uk>
+> Sent: Thursday, 05 November 2026 15:22:48
+> To: r-devel at r-project.org <r-devel at r-project.org>
+> Subject: RE: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+>
+> Sorry, it looks like the list stripped the text of my previous message, so here it is again without the images.
+>
+> I am a student working on neuroimaging. I found a repeated linear search in ehg191 that makes predict.loess(se = TRUE) much slower than it needs to be. It is still present in R-devel r90840 (src/library/stats/src/loessf.f, lines 799 to 809).
+>
+> For every training observation and every k-d tree vertex, the routine scans that vertex's neighbour list backwards, so with a fixed span the search work grows with n squared. This is the path ggplot2's geom_smooth(method = "loess") takes by default, since it draws a confidence band, so I suspect quite a few people wait on it without knowing why.
+>
+> The proof of concept (ehg191-lookup.diff.txt, attached to my previous message: https://stat.ethz.ch/pipermail/r-devel/attachments/20261105/f1a77502/attachment.txt) builds the inverse neighbour positions once and replaces the scan with a lookup.
+>
+> On an Apple M4 chip, predicting at 80 points with n = 40,000 and span = 0.5 took 24.2 s before and 0.22 s after (medians of three paired runs). L and the full prediction result were bit for bit identical in every timing configuration and in 1,000 random configurations with one to three predictors, and 24 further fits, including statistics = "exact", were identical too.
+>
+> I think the slow part can be reproduced with:
+>
+> set.seed(20261105)
+> n <- 20000L
+> x <- runif(n, -3, 3)
+> y <- sin(x) + rnorm(n, sd = 0.35)
+> f <- loess(y ~ x)
+> nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+> system.time(predict(f, nd, se = TRUE))
+>
+> I rebuilt the trunk loess.R, loessc.c and loessf.f, unchanged and patched, under R 4.5.2 on macOS arm64.
+>
+> Would this be worth turning into a proper patch with a regression test? I would be glad of advice on how you would prefer the workspace to be allocated.
+>
+> Thanks,
+> Don
+>
+> ________________________________
+> From: Dong Yin
+> Sent: Thursday, 05 November 2026 14:44:33
+> To: r-devel at r-project.org <r-devel at r-project.org>
+> Cc: Y. Fang <yf346 at cam.ac.uk>
+> Subject: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+>
+> Hi all,
+>
+> I am a student working on NeuroImaging. I found a repeated linear search in ehg191 that makes predict.loess(se = TRUE) much slower than it needs to be. It is still present in R-devel r90840 (src/library/stats/src/loessf.f, lines 799 to 809).
+>
+> so, for every training observation and every k-d tree vertex, the routine scans that vertex's neighbour list backwards, so with a fixed span the search work grows with n squared. This is the path ggplot2's geom_smooth(method = "loess") takes by default, since it draws a confidence band, so I suspect quite a few people wait on it without knowing why
+>
+> The attached POC builds the inverse neighbour positions once and replaces the scan with a lookup. The change in loessf.f is:
+>
+>
+>
+> On an apple m4 chip, predicting at 80 points with n = 40,000 and span = 0.5 took 24.2 s before and 0.22 s after (medians of three paired runs).
+>
+> L and the full prediction result were bit for bit identical in every timing configuration and in 1,000 random configurations with one to three predictors, and 24 further fits, including statistics = "exact", were identical too
+>
+>
+>
+> I think the slow part can be reproduced with:
+>
+> set.seed(20261105)
+> n <- 20000L
+> x <- runif(n, -3, 3)
+> y <- sin(x) + rnorm(n, sd = 0.35)
+> f <- loess(y ~ x)
+> nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+> system.time(predict(f, nd, se = TRUE))
+>
+> I rebuilt the trunk loess.R, loessc.c and loessf.f, unchanged and patched, under R 4.5.2 on macOS arm64
+>
+> Would this be worth turning into a proper patch with a regression test or some Pls? I would be glad of advice on how you would prefer the workspace to be allocated.
+>
+> Thanks,
+> Don
+
+
+From tdhock5 @end|ng |rom gm@||@com  Fri Nov  6 20:06:03 2026
+From: tdhock5 @end|ng |rom gm@||@com (Toby Hocking)
+Date: Fri, 6 Nov 2026 14:06:03 -0500
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <CALK03d2FSTXptvsR6CUXOKUouzkKf27XDXxMTh+r7y6GGrRk8Q@mail.gmail.com>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223142C012814DAA59E1CD8A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB19522342D561EFDB5174206EB0A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <CALK03d2FSTXptvsR6CUXOKUouzkKf27XDXxMTh+r7y6GGrRk8Q@mail.gmail.com>
+Message-ID: <CALK03d1ULodfdzgnBvXZYNjWvAdzgHGzcXRT1H-NnJdFD2QySA@mail.gmail.com>
+
+also even better if the temporary arrays used the R memory allocation
+(not fortran), so then we can compare the memory usage (fortran
+allocations are not accounted for in the atime analysis)? is that
+possible? (I?m not great at hacking fortran but I know that could work
+with C)
+
+On Fri, Nov 6, 2026 at 2:03?PM Toby Hocking <tdhock5 at gmail.com> wrote:
+>
+> Thanks for the response Don. That is interesting.
+> I tried the span=0.5 but still error on my end.
+> Decreasing the atime seconds.limit from 1 to 0.1 gives an encouraging
+> result which looks log linear though
+> https://github.com/tdhock/atime/issues/135#issuecomment-6692949103
+>
+> The improvement would be more convincing if we could run the two
+> versions side by side in the same R session.
+> Can you make a patch with a new argument, like predict(cache=TRUE) for
+> your new version and FALSE for the old version? That way we could run
+> both in the same R session to more obviously see the improvements.
+>
+> On Thu, Nov 5, 2026 at 4:00?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+> >
+> > Hi Toby and all,
+> >
+> > The list rejected my last message because of the images (again, sorry), so here it is again in text for everyone else. Toby, sorry for the duplicate.
+> >
+> > I don't think the error comes from the patch. Stock R 4.5.2 and the unpatched trunk sources stop with the same message, and the same number, at N = 39810:
+> >
+> > workspace required (2377642345) is too large probably because of setting 'se = TRUE'.
+> >
+> > With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800. Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+> >
+> > The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000.
+> >
+> > On the scaling: unpatched predict took 0.08, 1.1, 5.2 and 24.2 s for N = 5,000, 10,000, 20,000 and 40,000 at span = 0.5. So below 10,000 it is much steeper than quadratic for me too, then close to quadratic up to 40,000. I'm not sure yet where the extra at small N comes from.
+> >
+> > Thanks,
+> > Don
+> >
+> > ________________________________
+> > From: Dong Yin <dy323 at cam.ac.uk>
+> > Sent: Thursday, 05 November 2026 20:58:16
+> > To: tdhock5 at gmail.com <tdhock5 at gmail.com>
+> > Cc: r-devel at r-project.org <r-devel at r-project.org>
+> > Subject: RE: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+> >
+> > Hi Toby,
+> >
+> > Thanks for trying it! I don't think the error comes from the patch. Stock R 4.5.2 stops with the same message, and the same number, at N = 39810:
+> >
+> >
+> >
+> > With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800 (panel B below). Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+> >
+> > The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000. well? i wonder
+> >
+> > Your plot made me look at the scaling again (panel A). Below N = 10,000 it is much steeper than quadratic for me too, then close to quadratic from 10,000 to 40,000. I'm not sure yet where the extra at small N comes from.
+> >
+> >
+> >
+> > Thanks,
+> > Don
+> >
+> > ________________________________
+> > From: Dong Yin <dy323 at cam.ac.uk>
+> > Sent: Thursday, 05 November 2026 15:22:48
+> > To: r-devel at r-project.org <r-devel at r-project.org>
+> > Subject: RE: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+> >
+> > Sorry, it looks like the list stripped the text of my previous message, so here it is again without the images.
+> >
+> > I am a student working on neuroimaging. I found a repeated linear search in ehg191 that makes predict.loess(se = TRUE) much slower than it needs to be. It is still present in R-devel r90840 (src/library/stats/src/loessf.f, lines 799 to 809).
+> >
+> > For every training observation and every k-d tree vertex, the routine scans that vertex's neighbour list backwards, so with a fixed span the search work grows with n squared. This is the path ggplot2's geom_smooth(method = "loess") takes by default, since it draws a confidence band, so I suspect quite a few people wait on it without knowing why.
+> >
+> > The proof of concept (ehg191-lookup.diff.txt, attached to my previous message: https://stat.ethz.ch/pipermail/r-devel/attachments/20261105/f1a77502/attachment.txt) builds the inverse neighbour positions once and replaces the scan with a lookup.
+> >
+> > On an Apple M4 chip, predicting at 80 points with n = 40,000 and span = 0.5 took 24.2 s before and 0.22 s after (medians of three paired runs). L and the full prediction result were bit for bit identical in every timing configuration and in 1,000 random configurations with one to three predictors, and 24 further fits, including statistics = "exact", were identical too.
+> >
+> > I think the slow part can be reproduced with:
+> >
+> > set.seed(20261105)
+> > n <- 20000L
+> > x <- runif(n, -3, 3)
+> > y <- sin(x) + rnorm(n, sd = 0.35)
+> > f <- loess(y ~ x)
+> > nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+> > system.time(predict(f, nd, se = TRUE))
+> >
+> > I rebuilt the trunk loess.R, loessc.c and loessf.f, unchanged and patched, under R 4.5.2 on macOS arm64.
+> >
+> > Would this be worth turning into a proper patch with a regression test? I would be glad of advice on how you would prefer the workspace to be allocated.
+> >
+> > Thanks,
+> > Don
+> >
+> > ________________________________
+> > From: Dong Yin
+> > Sent: Thursday, 05 November 2026 14:44:33
+> > To: r-devel at r-project.org <r-devel at r-project.org>
+> > Cc: Y. Fang <yf346 at cam.ac.uk>
+> > Subject: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+> >
+> > Hi all,
+> >
+> > I am a student working on NeuroImaging. I found a repeated linear search in ehg191 that makes predict.loess(se = TRUE) much slower than it needs to be. It is still present in R-devel r90840 (src/library/stats/src/loessf.f, lines 799 to 809).
+> >
+> > so, for every training observation and every k-d tree vertex, the routine scans that vertex's neighbour list backwards, so with a fixed span the search work grows with n squared. This is the path ggplot2's geom_smooth(method = "loess") takes by default, since it draws a confidence band, so I suspect quite a few people wait on it without knowing why
+> >
+> > The attached POC builds the inverse neighbour positions once and replaces the scan with a lookup. The change in loessf.f is:
+> >
+> >
+> >
+> > On an apple m4 chip, predicting at 80 points with n = 40,000 and span = 0.5 took 24.2 s before and 0.22 s after (medians of three paired runs).
+> >
+> > L and the full prediction result were bit for bit identical in every timing configuration and in 1,000 random configurations with one to three predictors, and 24 further fits, including statistics = "exact", were identical too
+> >
+> >
+> >
+> > I think the slow part can be reproduced with:
+> >
+> > set.seed(20261105)
+> > n <- 20000L
+> > x <- runif(n, -3, 3)
+> > y <- sin(x) + rnorm(n, sd = 0.35)
+> > f <- loess(y ~ x)
+> > nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+> > system.time(predict(f, nd, se = TRUE))
+> >
+> > I rebuilt the trunk loess.R, loessc.c and loessf.f, unchanged and patched, under R 4.5.2 on macOS arm64
+> >
+> > Would this be worth turning into a proper patch with a regression test or some Pls? I would be glad of advice on how you would prefer the workspace to be allocated.
+> >
+> > Thanks,
+> > Don
+
+
+From 1990j@|d @end|ng |rom gm@||@com  Fri Nov  6 20:17:45 2026
+From: 1990j@|d @end|ng |rom gm@||@com (Jesse Alderliesten)
+Date: Fri, 6 Nov 2026 20:17:45 +0100
+Subject: [Rd] 
+ stopifnot(<empty>) was "Potential feature request: Option to
+ warn ... with data.frames and $"
+In-Reply-To: <SJ0PR03MB58397D3DC24144B98022DE6F92762@SJ0PR03MB5839.namprd03.prod.outlook.com>
+References: <SJ0PR03MB583943813BBF4D0CD91C98E192762@SJ0PR03MB5839.namprd03.prod.outlook.com>
+ <27373.65081.863904.995560@stat.math.ethz.ch>
+ <SJ0PR03MB58397D3DC24144B98022DE6F92762@SJ0PR03MB5839.namprd03.prod.outlook.com>
+Message-ID: <CAFnaX9OEr6cozFxJttFBv99DbXjFE1YLLK_2UNNqwQCDHFtnRg@mail.gmail.com>
+
+Dear all,
+
+I agree that with Kirsten that adding the options(warnNonexistDollar=TRUE)
+would be useful to catch problems outside stopifnot().
+
+However, is it not much better to use indexing through `[`, which throws an
+error for nonexistent columns?
+That solves the problem of silently glossing over wrongly-spelled names and
+the problem of partial matching (which it does not use).
+
+```
+dat <- data.frame(column1=1:3,column2=NA)
+stopifnot(!any(is.na(dat[, "coluumn2"])))
+# Error in `[.data.frame`(dat, , "coluumn2") : undefined columns selected
+stopifnot(sum(dat[, "coluumn1"]) < 2)
+# Error in `[.data.frame`(dat, , "coluumn1") : undefined columns selected
+```
+
+Throwing an error of course makes this approach unsuitable to check if a
+column is present while simultaneously performing the assignment in the way
+Martin's example did.
+But first checking the presence of the name would work fine, even though it
+is a bit slower:
+
+```
+if(comp %in% names(mylist)) {
+    .....
+    <work with> mylist["comp"]
+    .....
+} else {
+    ## work without `mylist["comp"]  `, in some cases just
+    stop("component `comp` does not exist -- cannot do xyz")
+}
+```
+
+Kind regards,
+Jesse
+
+Op vr 6 nov 2026 om 19:41 schreef Kristen Kelly via R-devel <
+r-devel at r-project.org>:
+
+> Thanks Martin!
+>
+> I definitely think the option for stopifnot() would help with the the
+> first example I gave.
+>
+> But the problem runs deeper than just stopifnot(). In the second example,
+> the problem is that sum(dat$coluumn1) is 0. So stopifnot() is receiving a
+> perfectly legitimate test that 0 < 2. This would also be a problem outside
+> of stopifnot(), eg. someone might assign x <- sum(dat$coluum1) and then try
+> to use x for further calculations.
+>
+> There are probably also other R functions besides stopifnot() and sum()
+> that also silently do weird things with no warning when $ unexpectedly
+> returns NULL due to typos.
+>
+> Personally, I would rather see the warnings for mistyped/non-existent
+> column names with $ than not, even if it meant seeing some extra warnings.
+> Better that than having typos cause incorrect results in analyses with no
+> warning. Having it be a settable option (similar to warnPartialMatchDollar)
+> would let each user make that choice for themselves.
+>
+> Kristen
+>
+>
+>
+> From: Martin Maechler <maechler at stat.math.ethz.ch>
+> Date: Friday, November 6, 2026 at 11:20?AM
+> To: Kristen Kelly <Kristen.Kelly at colorado.edu>
+> Cc: R Development List <R-devel at r-project.org>
+> Subject: stopifnot(<empty>) was "Potential feature request: Option to warn
+> ... with data.frames and $"
+> [External email - use caution]
+>
+>
+> >>>>> Kristen Kelly via R-devel
+> >>>>>     on Fri, 6 Nov 2026 01:43:19 +0000 writes:
+>
+>     > Hello,
+>     > I hope I am writing to the correct list. I am hoping to make a
+> feature request for R, and I found a guide that says to write to r-devel
+> first to check if there is support for the idea.
+>
+>     > The feature I want to suggest is an option similar to
+> options(warnPartialMatchDollar=TRUE), but for cases where rather than being
+> a partial match, the variable name is misspelled or simply doesn?t exist
+> and attempting to use it produces NULL.
+>
+>     > This behavior of $ can sometimes lead to unexpected outcomes, as
+> demonstrated below:
+>
+>     > dat <- data.frame(column1=1:3,column2=NA)
+>     > stopifnot(!any(is.na(dat$coluumn2)))
+>     > stopifnot(sum(dat$coluumn1) < 2)
+>
+>     > In both cases, the data.frame returning NULL with a misspelled
+> column name leads to the check in the stopifnot() silently succeeding with
+> no warning that anything might be wrong.
+>
+>     > I know there are reasons why $ returns NULL, and I?m not suggesting
+> changing that. Just possibly adding an option, something like
+> options(warnNonexistDollar=TRUE), that people could turn on if they would
+> find it helpful to get a warning in cases like the example above.
+>
+>     > Is this something that?s likely to have enough support to be worth
+> submitting as a feature request?
+>
+>     > Thank you,
+>     > Kristen
+>
+> Thank you, Kirsten,
+>
+> for opening an interesting issue.
+> Personally I'm guessing that such a warning may not be very
+> useful as I expect it to be triggered too often.
+> Notably it has been a "trick" already in S, S-plus, for a really
+> fast test if a list component to be present,
+> to have something like
+>
+>    if(!is.null(cm <- mylist$comp)) {
+>      .....
+>      <work with> `cm`
+>      .....
+>    } else {
+>      ## work without `cm`, in some cases just
+>      stop("component `comp` does not exist -- cannot do xyz")
+>    }
+>
+> *HOWEVER*, I think the problem you really may want to solve
+> is the use inside stopifnot():
+>
+> The "problem" is that    all( logical(0) )  is TRUE
+> and _should_ be {all elements of the empty set are TRUE .. etc},
+> i.e., the "problem" is the specification of the  stopifnot()
+> function --- I added to R a *long* time ago, that it can and
+> often should be used "vectorized", i.e.,
+>
+>   stopifnot( x == y )
+>
+> should be 'fine' (in simple vector/matrix/array cases)  when x
+> and y have the same lengths and all their corresponding elements
+> x[i], y[i]  are equal.
+>
+> Hence stopifnot() uses internally code which may be simplified to
+> all(x == y).
+>
+> Really experienced R users (say 0.025% of all ;-) of course are
+> aware of that .. but it may still be considered "dangerous"
+> behaviour, a really bad case being
+>
+>     stopifnot(dim(x) == dim(y))
+>
+> to check if two matrices (or arrays) are compatible.  If one of
+> x or y is accidentally a vector instead of a matrix, the above
+> never signals the desired error.
+>
+> Hence, for many years, I have mused about, but never posted (nor
+> even discussed IIRC within the R core team ..)
+> an official proposal to eventually *change* stopifnot's default
+> behavior, and to eventually *warn* when its call to all(.) would be
+> applied to
+> an object of length 0.
+> Again this makes too many uses unuseful, so I have had (starting from
+> on April 13, 2020) a new argument to stopifnot, which *indeed*
+> is tweakable by a new option, as you can see:
+>
+> stopifnot <- function(..., exprs, exprObject, local = TRUE,
+>                       allow.logical0 =
+> getOption("stopifnot_allow.logical0", TRUE))
+> { ## allow.logical0=TRUE: compatible w/ R <= 4.6.x; to become FALSE; at
+> first in '--as-cran' !
+>
+>     ..............................
+>     ..............................
+>     <.... some 'allow.logical0' hack in the branch for
+>     stopifnot(exprs = { ......
+>     } )
+>     ....>
+>     ..............................
+>     ..............................
+>
+>     allTRUE <- if(allow.logical0)
+>                    function(x)              is.logical(x) && !anyNA(x) &&
+> all(x)
+>                else
+>                    function(x) length(x) && is.logical(x) && !anyNA(x) &&
+> all(x)
+>
+>     ... and then
+>
+>     for (i in seq_len(n)) {
+>         r <- ...elt(i)
+>         if(!allTRUE(r)) {
+>            ............
+>            ............
+>            stop(..............)
+>            .........
+>        }
+>     }
+>     invisible()
+> } # end { stopifnot() definition }
+>
+> Once I've started using this  in my "hacked" version of R-devel,
+> *and* set the
+>
+>    options(stopifnot_allow.logical0 = FALSE)
+>
+> I did need to add manually   `allow.logical0 = TRUE`
+> to *some* stopifnot() calls in my R code (in my packages and scripts)
+> and to R-core's code in base R {i.e., in the above "hacked"
+> branch of R-devel}.
+>
+> I vaguely remember (but am not sure, not remembering details)
+> that the updated stopifnot() -- without setting the new option
+> still had some rare hickups, but I really don't remember and
+> also somewhat doubt my vague memory...
+>
+> Maybe I should open an R bugzilla "wishlist" for this,
+> with my full current patch for such an enhanced stopifnot().
+>
+> In any case, your issue would be solved either by explicitly adding
+>   allow.logical0 = FALSE
+> to your stopifnot() calls involving  ` <datafr>$<comp> `
+> or by setting the above options(stopif... = FALSE)
+>
+> What do others think - about such an option for stopifnot()?
+>
+> With a repeated thank you for raising the issue,
+> Martin
+>
+>
+> --
+> Martin M?chler
+> R Core team and ETH Zurich
+>
+>         [[alternative HTML version deleted]]
+>
+> ______________________________________________
+> R-devel at r-project.org mailing list
+> https://stat.ethz.ch/mailman/listinfo/r-devel
+>
+
+	[[alternative HTML version deleted]]
+
+
+From dy323 @end|ng |rom c@m@@c@uk  Fri Nov  6 23:30:23 2026
+From: dy323 @end|ng |rom c@m@@c@uk (Dong Yin)
+Date: Fri, 6 Nov 2026 22:30:23 +0000
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <CALK03d1ULodfdzgnBvXZYNjWvAdzgHGzcXRT1H-NnJdFD2QySA@mail.gmail.com>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223142C012814DAA59E1CD8A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB19522342D561EFDB5174206EB0A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <CALK03d2FSTXptvsR6CUXOKUouzkKf27XDXxMTh+r7y6GGrRk8Q@mail.gmail.com>
+ <CALK03d1ULodfdzgnBvXZYNjWvAdzgHGzcXRT1H-NnJdFD2QySA@mail.gmail.com>
+Message-ID: <LO7P265MB195223E2891DDEA7AA93FEE2D2A6762@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+
+Hi Toby,
+
+Thanks for replying
+
+and good idea!
+
+the attached patch (against R-devel r90842) adds predict(..., cache = TRUE)
+
+on the span = 0.5 error, well, span was passed to predict(), which ignores it, so the fit still used 0.75. It needs to go to loess().
+
+also, with or without the patch, the existing workspace limit stops se = TRUE at about N = 46,300 for span = 0.5 (37,800 for 0.75), so N has to stay below that
+
+ares <- atime::atime(
+  N = unique(as.integer(10^seq(1, log10(45000), by = 0.1))),
+  setup = {
+    set.seed(20261105)
+    x <- runif(N, -3, 3)
+    y <- sin(x) + rnorm(N, sd = 0.35)
+    f <- loess(y ~ x, span = 0.5)
+    nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+  },
+  seconds.limit = 1,
+  cache.FALSE = predict(f, nd, se = TRUE, cache = FALSE),
+  cache.TRUE = predict(f, nd, se = TRUE, cache = TRUE))
+
+in my run cache = FALSE hit the 1 s limit at N = 10,000, and both gave bit for bit identical predictions
+
+the gap between the two memory curves is just the new table, which is now allocated with R_alloc as you suggested; the existing workspace still uses R_Calloc, which atime doesn't see
+
+i guess the old search is probably what made predict(se = TRUE) grow with N^2. with cache = TRUE the time roughly doubles when N doubles (0.09 s to 0.17 s CPU from N = 20,000 to 40,000), while cache = FALSE roughly quadruples (1.1 s to 4.4 s from 10,000 to 20,000), which fits the log-linear plot you got. what still grows with N^2 is the workspace, and that is what limits N
+
+Thanks,
+Don
+
+
+________________________________________
+From: Toby Hocking <tdhock5 at gmail.com>
+Sent: Friday, 06 November 2026 19:06:03
+To: Dong Yin
+Cc: r-devel at r-project.org
+Subject: Re: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+
+also even better if the temporary arrays used the R memory allocation
+(not fortran), so then we can compare the memory usage (fortran
+allocations are not accounted for in the atime analysis)? is that
+possible? (I?m not great at hacking fortran but I know that could work
+with C)
+
+On Fri, Nov 6, 2026 at 2:03?PM Toby Hocking <tdhock5 at gmail.com> wrote:
+>
+> Thanks for the response Don. That is interesting.
+> I tried the span=0.5 but still error on my end.
+> Decreasing the atime seconds.limit from 1 to 0.1 gives an encouraging
+> result which looks log linear though
+> https://github.com/tdhock/atime/issues/135#issuecomment-6692949103
+>
+> The improvement would be more convincing if we could run the two
+> versions side by side in the same R session.
+> Can you make a patch with a new argument, like predict(cache=TRUE) for
+> your new version and FALSE for the old version? That way we could run
+> both in the same R session to more obviously see the improvements.
+>
+> On Thu, Nov 5, 2026 at 4:00?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+> >
+> > Hi Toby and all,
+> >
+> > The list rejected my last message because of the images (again, sorry), so here it is again in text for everyone else. Toby, sorry for the duplicate.
+> >
+> > I don't think the error comes from the patch. Stock R 4.5.2 and the unpatched trunk sources stop with the same message, and the same number, at N = 39810:
+> >
+> > workspace required (2377642345) is too large probably because of setting 'se = TRUE'.
+> >
+> > With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800. Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+> >
+> > The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000.
+> >
+> > On the scaling: unpatched predict took 0.08, 1.1, 5.2 and 24.2 s for N = 5,000, 10,000, 20,000 and 40,000 at span = 0.5. So below 10,000 it is much steeper than quadratic for me too, then close to quadratic up to 40,000. I'm not sure yet where the extra at small N comes from.
+
+-------------- next part --------------
+An embedded and charset-unspecified text was scrubbed...
+Name: loess-predict-cache-arg.diff.txt
+URL: <https://stat.ethz.ch/pipermail/r-devel/attachments/20261106/89bd5026/attachment.txt>
+
+From @ndre@@g||@rd| @end|ng |rom un|m|b@|t  Sat Nov  7 17:42:31 2026
+From: @ndre@@g||@rd| @end|ng |rom un|m|b@|t (Andrea Gilardi - Unimib)
+Date: Sat, 7 Nov 2026 17:42:31 +0100
+Subject: [Rd] 
+ stopifnot(<empty>) was "Potential feature request: Option to
+ warn ... with data.frames and $"
+In-Reply-To: <27373.65081.863904.995560@stat.math.ethz.ch>
+References: <SJ0PR03MB583943813BBF4D0CD91C98E192762@SJ0PR03MB5839.namprd03.prod.outlook.com>
+ <27373.65081.863904.995560@stat.math.ethz.ch>
+Message-ID: <be8ac8a3-d198-4599-aec5-efc1a17411ff@unimib.it>
+
+Dear Martin, I've read your email and, personally, I like your proposal 
+to add such a new argument to stopifnot() and, eventually, set it equal 
+to FALSE by default. I believe the new approach would be similar to the 
+behaviour of isTRUE and isFALSE (i.e., isTRUE(logical(0)) returns FALSE 
+and isFALSE(logical(0)) also returns FALSE).
+
+Based on my (limited) experience, stopifnot(logical(0)) is rarely 
+planned by a developer or a user. Instead, it usually happens due to 
+unexpected (and unnoticed) edge cases in the data or in the code.?For 
+example, I was not aware of the hiccups of stopifnot() when comparing 
+two objects (such as the dim(x) == dim(y) example that you presented).
+
+Kind regards and thanks for your work on R
+
+Andrea
+
+On 11/6/2026 5:20 PM, Martin Maechler wrote:
+>>>>>> Kristen Kelly via R-devel
+>>>>>>      on Fri, 6 Nov 2026 01:43:19 +0000 writes:
+>      > Hello,
+>      > I hope I am writing to the correct list. I am hoping to make a feature request for R, and I found a guide that says to write to r-devel first to check if there is support for the idea.
+>
+>      > The feature I want to suggest is an option similar to options(warnPartialMatchDollar=TRUE), but for cases where rather than being a partial match, the variable name is misspelled or simply doesn?t exist and attempting to use it produces NULL.
+>
+>      > This behavior of $ can sometimes lead to unexpected outcomes, as demonstrated below:
+>
+>      > dat <- data.frame(column1=1:3,column2=NA)
+>      > stopifnot(!any(is.na(dat$coluumn2)))
+>      > stopifnot(sum(dat$coluumn1) < 2)
+>
+>      > In both cases, the data.frame returning NULL with a misspelled column name leads to the check in the stopifnot() silently succeeding with no warning that anything might be wrong.
+>
+>      > I know there are reasons why $ returns NULL, and I?m not suggesting changing that. Just possibly adding an option, something like options(warnNonexistDollar=TRUE), that people could turn on if they would find it helpful to get a warning in cases like the example above.
+>
+>      > Is this something that?s likely to have enough support to be worth submitting as a feature request?
+>
+>      > Thank you,
+>      > Kristen
+>
+> Thank you, Kirsten,
+>
+> for opening an interesting issue.
+> Personally I'm guessing that such a warning may not be very
+> useful as I expect it to be triggered too often.
+> Notably it has been a "trick" already in S, S-plus, for a really
+> fast test if a list component to be present,
+> to have something like
+>
+>     if(!is.null(cm <- mylist$comp)) {
+>       .....
+>       <work with> `cm`
+>       .....
+>     } else {
+>       ## work without `cm`, in some cases just
+>       stop("component `comp` does not exist -- cannot do xyz")
+>     }
+>
+> *HOWEVER*, I think the problem you really may want to solve
+> is the use inside stopifnot():
+>
+> The "problem" is that    all( logical(0) )  is TRUE
+> and _should_ be {all elements of the empty set are TRUE .. etc},
+> i.e., the "problem" is the specification of the  stopifnot()
+> function --- I added to R a *long* time ago, that it can and
+> often should be used "vectorized", i.e.,
+>
+>    stopifnot( x == y )
+>
+> should be 'fine' (in simple vector/matrix/array cases)  when x
+> and y have the same lengths and all their corresponding elements
+> x[i], y[i]  are equal.
+>
+> Hence stopifnot() uses internally code which may be simplified to
+> all(x == y).
+>
+> Really experienced R users (say 0.025% of all ;-) of course are
+> aware of that .. but it may still be considered "dangerous"
+> behaviour, a really bad case being
+>
+>      stopifnot(dim(x) == dim(y))
+>
+> to check if two matrices (or arrays) are compatible.  If one of
+> x or y is accidentally a vector instead of a matrix, the above
+> never signals the desired error.
+>
+> Hence, for many years, I have mused about, but never posted (nor
+> even discussed IIRC within the R core team ..)
+> an official proposal to eventually *change* stopifnot's default
+> behavior, and to eventually *warn* when its call to all(.) would be applied to
+> an object of length 0.
+> Again this makes too many uses unuseful, so I have had (starting from
+> on April 13, 2020) a new argument to stopifnot, which *indeed*
+> is tweakable by a new option, as you can see:
+>
+> stopifnot <- function(..., exprs, exprObject, local = TRUE,
+>                        allow.logical0 = getOption("stopifnot_allow.logical0", TRUE))
+> { ## allow.logical0=TRUE: compatible w/ R <= 4.6.x; to become FALSE; at first in '--as-cran' !
+>
+>      ..............................
+>      ..............................
+>      <.... some 'allow.logical0' hack in the branch for
+>      stopifnot(exprs = { ......
+>      } )
+>      ....>
+>      ..............................
+>      ..............................
+>
+>      allTRUE <- if(allow.logical0)
+> 		   function(x)              is.logical(x) && !anyNA(x) && all(x)
+> 	       else
+> 		   function(x) length(x) && is.logical(x) && !anyNA(x) && all(x)
+>
+>      ... and then
+>
+>      for (i in seq_len(n)) {
+> 	r <- ...elt(i)
+> 	if(!allTRUE(r)) {
+>             ............
+>             ............
+> 	   stop(..............)
+> 	   .........
+>         }
+>      }
+>      invisible()
+> } # end { stopifnot() definition }
+>
+> Once I've started using this  in my "hacked" version of R-devel,
+> *and* set the
+>
+>     options(stopifnot_allow.logical0 = FALSE)
+>
+> I did need to add manually   `allow.logical0 = TRUE`
+> to *some* stopifnot() calls in my R code (in my packages and scripts)
+> and to R-core's code in base R {i.e., in the above "hacked"
+> branch of R-devel}.
+>
+> I vaguely remember (but am not sure, not remembering details)
+> that the updated stopifnot() -- without setting the new option
+> still had some rare hickups, but I really don't remember and
+> also somewhat doubt my vague memory...
+>
+> Maybe I should open an R bugzilla "wishlist" for this,
+> with my full current patch for such an enhanced stopifnot().
+>
+> In any case, your issue would be solved either by explicitly adding
+>    allow.logical0 = FALSE
+> to your stopifnot() calls involving  ` <datafr>$<comp> `
+> or by setting the above options(stopif... = FALSE)
+>
+> What do others think - about such an option for stopifnot()?
+>
+> With a repeated thank you for raising the issue,
+> Martin
+>
+>
+> --
+> Martin M?chler
+> R Core team and ETH Zurich
+>
+> ______________________________________________
+> R-devel at r-project.org mailing list
+> https://stat.ethz.ch/mailman/listinfo/r-devel
+
+
+From m@ech|er @end|ng |rom @t@t@m@th@ethz@ch  Mon Nov  9 11:57:51 2026
+From: m@ech|er @end|ng |rom @t@t@m@th@ethz@ch (Martin Maechler)
+Date: Mon, 9 Nov 2026 11:57:51 +0100
+Subject: [Rd] 
+ stopifnot(<empty>) was "Potential feature request: Option to
+ warn ... with data.frames and $"
+In-Reply-To: <fake-VM-id.b08c9ae273b208c369348cc076ac4197@talos.iv>
+References: <SJ0PR03MB583943813BBF4D0CD91C98E192762@SJ0PR03MB5839.namprd03.prod.outlook.com>
+ <27373.65081.863904.995560@stat.math.ethz.ch>
+ <SJ0PR03MB58397D3DC24144B98022DE6F92762@SJ0PR03MB5839.namprd03.prod.outlook.com>
+ <CAFnaX9OEr6cozFxJttFBv99DbXjFE1YLLK_2UNNqwQCDHFtnRg@mail.gmail.com>
+Message-ID: <27377.42799.330295.253245@stat.math.ethz.ch>
+
+>>>>> Jesse Alderliesten 
+>>>>>     on Fri, 6 Nov 2026 20:17:45 +0100 writes:
+
+    > Dear all,
+    > I agree that with Kirsten that adding the options(warnNonexistDollar=TRUE)
+    > would be useful to catch problems outside stopifnot().
+
+    > However, is it not much better to use indexing through `[`, which throws an
+    > error for nonexistent columns?
+
+    > That solves the problem of silently glossing over wrongly-spelled names and
+    > the problem of partial matching (which it does not use).
+
+Exactly, indeed, and using  [,"<column_name>"]  *has* been documented
+to be strict  "forever", and I (and other good teachers of R)
+have taught our students to prefer this in 'serious' code
+(i.e., outside of tinkering in the R console) "forever".
+
+And really, as I tried to say in my first e-mail, I don't think
+it is a good idea to add such an option:
+
+For consistency, it should apply to *all* uses of  <obj>$<comp> 
+not just in the case of data frame <obj>, or if only used for
+data frame this becomes somewhat of an inconsistency of using
+`$` in R  .....
+
+And then, for more consistency, it should also apply to
+
+ <obj>$<comp>  <- value       i.e., to the `$<-` generic function  (and its methods)
+
+and for that case you'd get zillions of warnings, because it is
+very common to add not-yet-existing list components that way;
+consequently you'd want one more inconsistency in the use of `$` .
+
+All these reasons would speak strongly against such an option
+(yes, even only as option) for me.
+
+
+    > ```
+    > dat <- data.frame(column1=1:3,column2=NA)
+    > stopifnot(!any(is.na(dat[, "coluumn2"])))
+    > # Error in `[.data.frame`(dat, , "coluumn2") : undefined columns selected
+    > stopifnot(sum(dat[, "coluumn1"]) < 2)
+    > # Error in `[.data.frame`(dat, , "coluumn1") : undefined columns selected
+    > ```
+
+    > Throwing an error of course makes this approach unsuitable to check if a
+    > column is present while simultaneously performing the assignment in the way
+    > Martin's example did.
+    > But first checking the presence of the name would work fine, even though it
+    > is a bit slower:
+
+    > ```
+    > if(comp %in% names(mylist)) {
+    > .....
+    > <work with> mylist["comp"]
+    > .....
+    > } else {
+    > ## work without `mylist["comp"]  `, in some cases just
+    > stop("component `comp` does not exist -- cannot do xyz")
+    > }
+    > ```
+
+    > Kind regards,
+    > Jesse
+
+    > Op vr 6 nov 2026 om 19:41 schreef Kristen Kelly via R-devel <
+    > r-devel at r-project.org>:
+
+    >> Thanks Martin!
+    >> 
+    >> I definitely think the option for stopifnot() would help with the the
+    >> first example I gave.
+    >> 
+    >> But the problem runs deeper than just stopifnot(). In the second example,
+    >> the problem is that sum(dat$coluumn1) is 0. So stopifnot() is receiving a
+    >> perfectly legitimate test that 0 < 2. This would also be a problem outside
+    >> of stopifnot(), eg. someone might assign x <- sum(dat$coluum1) and then try
+    >> to use x for further calculations.
+    >> 
+    >> There are probably also other R functions besides stopifnot() and sum()
+    >> that also silently do weird things with no warning when $ unexpectedly
+    >> returns NULL due to typos.
+    >> 
+    >> Personally, I would rather see the warnings for mistyped/non-existent
+    >> column names with $ than not, even if it meant seeing some extra warnings.
+    >> Better that than having typos cause incorrect results in analyses with no
+    >> warning. Having it be a settable option (similar to warnPartialMatchDollar)
+    >> would let each user make that choice for themselves.
+    >> 
+    >> Kristen
+    >> 
+    >> 
+    >> 
+    >> From: Martin Maechler <maechler at stat.math.ethz.ch>
+    >> Date: Friday, November 6, 2026 at 11:20?AM
+    >> To: Kristen Kelly <Kristen.Kelly at colorado.edu>
+    >> Cc: R Development List <R-devel at r-project.org>
+    >> Subject: stopifnot(<empty>) was "Potential feature request: Option to warn
+    >> ... with data.frames and $"
+    >> [External email - use caution]
+    >> 
+    >> 
+    >> >>>>> Kristen Kelly via R-devel
+    >> >>>>>     on Fri, 6 Nov 2026 01:43:19 +0000 writes:
+    >> 
+    >> > Hello,
+    >> > I hope I am writing to the correct list. I am hoping to make a
+    >> feature request for R, and I found a guide that says to write to r-devel
+    >> first to check if there is support for the idea.
+    >> 
+    >> > The feature I want to suggest is an option similar to
+    >> options(warnPartialMatchDollar=TRUE), but for cases where rather than being
+    >> a partial match, the variable name is misspelled or simply doesn?t exist
+    >> and attempting to use it produces NULL.
+    >> 
+    >> > This behavior of $ can sometimes lead to unexpected outcomes, as
+    >> demonstrated below:
+    >> 
+    >> > dat <- data.frame(column1=1:3,column2=NA)
+    >> > stopifnot(!any(is.na(dat$coluumn2)))
+    >> > stopifnot(sum(dat$coluumn1) < 2)
+    >> 
+    >> > In both cases, the data.frame returning NULL with a misspelled
+    >> column name leads to the check in the stopifnot() silently succeeding with
+    >> no warning that anything might be wrong.
+    >> 
+    >> > I know there are reasons why $ returns NULL, and I?m not suggesting
+    >> changing that. Just possibly adding an option, something like
+    >> options(warnNonexistDollar=TRUE), that people could turn on if they would
+    >> find it helpful to get a warning in cases like the example above.
+    >> 
+    >> > Is this something that?s likely to have enough support to be worth
+    >> submitting as a feature request?
+    >> 
+    >> > Thank you,
+    >> > Kristen
+    >> 
+    >> Thank you, Kirsten,
+    >> 
+    >> for opening an interesting issue.
+    >> Personally I'm guessing that such a warning may not be very
+    >> useful as I expect it to be triggered too often.
+    >> Notably it has been a "trick" already in S, S-plus, for a really
+    >> fast test if a list component to be present,
+    >> to have something like
+    >> 
+    >> if(!is.null(cm <- mylist$comp)) {
+    >> .....
+    >> <work with> `cm`
+    >> .....
+    >> } else {
+    >> ## work without `cm`, in some cases just
+    >> stop("component `comp` does not exist -- cannot do xyz")
+    >> }
+    >> 
+    >> *HOWEVER*, I think the problem you really may want to solve
+    >> is the use inside stopifnot():
+    >> 
+    >> The "problem" is that    all( logical(0) )  is TRUE
+    >> and _should_ be {all elements of the empty set are TRUE .. etc},
+    >> i.e., the "problem" is the specification of the  stopifnot()
+    >> function --- I added to R a *long* time ago, that it can and
+    >> often should be used "vectorized", i.e.,
+    >> 
+    >> stopifnot( x == y )
+    >> 
+    >> should be 'fine' (in simple vector/matrix/array cases)  when x
+    >> and y have the same lengths and all their corresponding elements
+    >> x[i], y[i]  are equal.
+    >> 
+    >> Hence stopifnot() uses internally code which may be simplified to
+    >> all(x == y).
+    >> 
+    >> Really experienced R users (say 0.025% of all ;-) of course are
+    >> aware of that .. but it may still be considered "dangerous"
+    >> behaviour, a really bad case being
+    >> 
+    >> stopifnot(dim(x) == dim(y))
+    >> 
+    >> to check if two matrices (or arrays) are compatible.  If one of
+    >> x or y is accidentally a vector instead of a matrix, the above
+    >> never signals the desired error.
+    >> 
+    >> Hence, for many years, I have mused about, but never posted (nor
+    >> even discussed IIRC within the R core team ..)
+    >> an official proposal to eventually *change* stopifnot's default
+    >> behavior, and to eventually *warn* when its call to all(.) would be
+    >> applied to
+    >> an object of length 0.
+    >> Again this makes too many uses unuseful, so I have had (starting from
+    >> on April 13, 2020) a new argument to stopifnot, which *indeed*
+    >> is tweakable by a new option, as you can see:
+    >> 
+    >> stopifnot <- function(..., exprs, exprObject, local = TRUE,
+    >> allow.logical0 =
+    >> getOption("stopifnot_allow.logical0", TRUE))
+    >> { ## allow.logical0=TRUE: compatible w/ R <= 4.6.x; to become FALSE; at
+    >> first in '--as-cran' !
+    >> 
+    >> ..............................
+    >> ..............................
+    >> <.... some 'allow.logical0' hack in the branch for
+    >> stopifnot(exprs = { ......
+    >> } )
+    ....> 
+    >> ..............................
+    >> ..............................
+    >> 
+    >> allTRUE <- if(allow.logical0)
+    >> function(x)              is.logical(x) && !anyNA(x) &&
+    >> all(x)
+    >> else
+    >> function(x) length(x) && is.logical(x) && !anyNA(x) &&
+    >> all(x)
+    >> 
+    >> ... and then
+    >> 
+    >> for (i in seq_len(n)) {
+    >> r <- ...elt(i)
+    >> if(!allTRUE(r)) {
+    >> ............
+    >> ............
+    >> stop(..............)
+    >> .........
+    >> }
+    >> }
+    >> invisible()
+    >> } # end { stopifnot() definition }
+    >> 
+    >> Once I've started using this  in my "hacked" version of R-devel,
+    >> *and* set the
+    >> 
+    >> options(stopifnot_allow.logical0 = FALSE)
+    >> 
+    >> I did need to add manually   `allow.logical0 = TRUE`
+    >> to *some* stopifnot() calls in my R code (in my packages and scripts)
+    >> and to R-core's code in base R {i.e., in the above "hacked"
+    >> branch of R-devel}.
+    >> 
+    >> I vaguely remember (but am not sure, not remembering details)
+    >> that the updated stopifnot() -- without setting the new option
+    >> still had some rare hickups, but I really don't remember and
+    >> also somewhat doubt my vague memory...
+    >> 
+    >> Maybe I should open an R bugzilla "wishlist" for this,
+    >> with my full current patch for such an enhanced stopifnot().
+    >> 
+    >> In any case, your issue would be solved either by explicitly adding
+    >> allow.logical0 = FALSE
+    >> to your stopifnot() calls involving  ` <datafr>$<comp> `
+    >> or by setting the above options(stopif... = FALSE)
+    >> 
+    >> What do others think - about such an option for stopifnot()?
+    >> 
+    >> With a repeated thank you for raising the issue,
+    >> Martin
+    >> 
+    >> 
+    >> --
+    >> Martin M?chler
+    >> R Core team and ETH Zurich
+
+
+From tdhock5 @end|ng |rom gm@||@com  Mon Nov  9 20:08:08 2026
+From: tdhock5 @end|ng |rom gm@||@com (Toby Hocking)
+Date: Mon, 9 Nov 2026 14:08:08 -0500
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <LO7P265MB195223E2891DDEA7AA93FEE2D2A6762@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223142C012814DAA59E1CD8A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB19522342D561EFDB5174206EB0A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <CALK03d2FSTXptvsR6CUXOKUouzkKf27XDXxMTh+r7y6GGrRk8Q@mail.gmail.com>
+ <CALK03d1ULodfdzgnBvXZYNjWvAdzgHGzcXRT1H-NnJdFD2QySA@mail.gmail.com>
+ <LO7P265MB195223E2891DDEA7AA93FEE2D2A6762@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+Message-ID: <CALK03d1D9qFBFvopoDTH4eKESdujW6+1yPMPNJ_H4PO1FZFHPQ@mail.gmail.com>
+
+Hi Don thanks for the update.
+
+I tried your patch and on my machine it is definitely faster, see
+figures https://github.com/tdhock/atime/issues/135#issuecomment-6748730446
+
+It is faster for all N so as long as the increased memory usage is
+acceptable, I would argue that somebody in R-core should accept the
+patch.
+
+You wrote "what still grows with N^2 is the workspace, and that is
+what limits N" but the emprical memory in the figure seems to be
+linear? I guess the quadratic workspace memory is using fortran not R
+memory allocation? Two ideas,
+
+1. can you please modify the code so that quadratic workspace memory
+uses R memory allocation, so we can see quadratic memory usage in the
+atime figure?
+
+2. Is there a way of reducing that workspace memory from quadratic to linear?
+
+Toby
+
+On Fri, Nov 6, 2026 at 5:30?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+>
+> Hi Toby,
+>
+> Thanks for replying
+>
+> and good idea!
+>
+> the attached patch (against R-devel r90842) adds predict(..., cache = TRUE)
+>
+> on the span = 0.5 error, well, span was passed to predict(), which ignores it, so the fit still used 0.75. It needs to go to loess().
+>
+> also, with or without the patch, the existing workspace limit stops se = TRUE at about N = 46,300 for span = 0.5 (37,800 for 0.75), so N has to stay below that
+>
+> ares <- atime::atime(
+>   N = unique(as.integer(10^seq(1, log10(45000), by = 0.1))),
+>   setup = {
+>     set.seed(20261105)
+>     x <- runif(N, -3, 3)
+>     y <- sin(x) + rnorm(N, sd = 0.35)
+>     f <- loess(y ~ x, span = 0.5)
+>     nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+>   },
+>   seconds.limit = 1,
+>   cache.FALSE = predict(f, nd, se = TRUE, cache = FALSE),
+>   cache.TRUE = predict(f, nd, se = TRUE, cache = TRUE))
+>
+> in my run cache = FALSE hit the 1 s limit at N = 10,000, and both gave bit for bit identical predictions
+>
+> the gap between the two memory curves is just the new table, which is now allocated with R_alloc as you suggested; the existing workspace still uses R_Calloc, which atime doesn't see
+>
+> i guess the old search is probably what made predict(se = TRUE) grow with N^2. with cache = TRUE the time roughly doubles when N doubles (0.09 s to 0.17 s CPU from N = 20,000 to 40,000), while cache = FALSE roughly quadruples (1.1 s to 4.4 s from 10,000 to 20,000), which fits the log-linear plot you got. what still grows with N^2 is the workspace, and that is what limits N
+>
+> Thanks,
+> Don
+>
+>
+> ________________________________________
+> From: Toby Hocking <tdhock5 at gmail.com>
+> Sent: Friday, 06 November 2026 19:06:03
+> To: Dong Yin
+> Cc: r-devel at r-project.org
+> Subject: Re: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+>
+> also even better if the temporary arrays used the R memory allocation
+> (not fortran), so then we can compare the memory usage (fortran
+> allocations are not accounted for in the atime analysis)? is that
+> possible? (I?m not great at hacking fortran but I know that could work
+> with C)
+>
+> On Fri, Nov 6, 2026 at 2:03?PM Toby Hocking <tdhock5 at gmail.com> wrote:
+> >
+> > Thanks for the response Don. That is interesting.
+> > I tried the span=0.5 but still error on my end.
+> > Decreasing the atime seconds.limit from 1 to 0.1 gives an encouraging
+> > result which looks log linear though
+> > https://github.com/tdhock/atime/issues/135#issuecomment-6692949103
+> >
+> > The improvement would be more convincing if we could run the two
+> > versions side by side in the same R session.
+> > Can you make a patch with a new argument, like predict(cache=TRUE) for
+> > your new version and FALSE for the old version? That way we could run
+> > both in the same R session to more obviously see the improvements.
+> >
+> > On Thu, Nov 5, 2026 at 4:00?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+> > >
+> > > Hi Toby and all,
+> > >
+> > > The list rejected my last message because of the images (again, sorry), so here it is again in text for everyone else. Toby, sorry for the duplicate.
+> > >
+> > > I don't think the error comes from the patch. Stock R 4.5.2 and the unpatched trunk sources stop with the same message, and the same number, at N = 39810:
+> > >
+> > > workspace required (2377642345) is too large probably because of setting 'se = TRUE'.
+> > >
+> > > With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800. Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+> > >
+> > > The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000.
+> > >
+> > > On the scaling: unpatched predict took 0.08, 1.1, 5.2 and 24.2 s for N = 5,000, 10,000, 20,000 and 40,000 at span = 0.5. So below 10,000 it is much steeper than quadratic for me too, then close to quadratic up to 40,000. I'm not sure yet where the extra at small N comes from.
+
+
+From dy323 @end|ng |rom c@m@@c@uk  Tue Nov 10 17:43:53 2026
+From: dy323 @end|ng |rom c@m@@c@uk (Dong Yin)
+Date: Tue, 10 Nov 2026 16:43:53 +0000
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <CALK03d1D9qFBFvopoDTH4eKESdujW6+1yPMPNJ_H4PO1FZFHPQ@mail.gmail.com>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223142C012814DAA59E1CD8A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB19522342D561EFDB5174206EB0A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <CALK03d2FSTXptvsR6CUXOKUouzkKf27XDXxMTh+r7y6GGrRk8Q@mail.gmail.com>
+ <CALK03d1ULodfdzgnBvXZYNjWvAdzgHGzcXRT1H-NnJdFD2QySA@mail.gmail.com>
+ <LO7P265MB195223E2891DDEA7AA93FEE2D2A6762@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <CALK03d1D9qFBFvopoDTH4eKESdujW6+1yPMPNJ_H4PO1FZFHPQ@mail.gmail.com>
+Message-ID: <LO7P265MB19522322E29AF3150A159C0992A6722@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+
+Hi Toby,
+
+Thanks for trying it
+
+1. can you please modify the code so that quadratic workspace memory uses R memory allocation, so we can see quadratic memory usage in the atime figure?
+
+yes, i tried moving the big workspace (iv and v in loess_workspace) to R_alloc. atime then shows the quadratic memory, but peak RSS went up about 3 times in my runs, so i'd use that as a measurement build only, i guess? i will think about this a bit further
+
+2. Is there a way of reducing that workspace memory from quadratic to linear?
+
+i think so. my understanding is that the workspace is quadratic because predict(se = TRUE) keeps the full vertex coefficient matrix, about (D + 1) x nf x nvmax doubles. we could keep a small record of each vertex's QR and rebuild the coefficients when they are needed? so the extra memory grows linearly with N; I added some iamges in:  https://github.com/tdhock/atime/issues/135
+
+so basically if i understood it correct R now fits a small local regression at each vertex and then stores all the coefficients in one table sized for max(200, N) vertices, although with the default settings only a handful exist (17 in your setup). the new code does the same fits in the same order, whjoch is keeps the coefficients of the vertices that really exist up to 64 MB, and for any it can't keep it saves only the few numbers needed to redo that fit later. Same behaviour in gradient checkpointing (https://arxiv.org/abs/1604.06174) and FlashAttention (https://arxiv.org/abs/2205.14135) which were what i was thinking about for this
+
+so with your setup (one predictor, span = 0.5, 80 points) the new version is 2 to 6 times faster than the Nov 6 patch at the same N, its native workspace at N = 45,000 is 28 MB instead of 20 GB (peak RSS 0.15 GB vs 4.7 GB), and it keeps going past the old limit (N = 200,000 in 0.15 s CPU). predictions and L were bit for bit identical in every case i compared (will relaly appreciate some double checking if possible thanks!)
+
+with 4 predictors my first version was up to 30% slower than the previous patch, but keeping the coefficients up to a fixed cap (64 MB) and rebuilding only the rest fixed that: over 60 settings with 1 to 4 predictors it's now faster in all of them (second figure). I am not sure whether the team would consider this tradeoff as worthy. when many x values are tied and the span is small, some neighbourhoods have zero radius (where R warns "zero-width neighborhood"), and in those cases it now gives exactly the same predictions, warnings and errors as current R.
+
+i tested that it also stays bit for bit identical with three BLAS libraries (reference, Accelerate, OpenBLAS). the costs are that for some medium sized fits it can use up to about 28 MB more than the current workspace, and the patch is bigger (it adds renamed copies of dqrdc and dqrsl that also save a few scalars about 2k LoCs which is another trade off). I've only tested on a Mac, so if the approach sounds ok i'll tidy it up and send the patch
+
+Thanks,
+Don
+
+
+________________________________________
+From: Toby Hocking <tdhock5 at gmail.com>
+Sent: Monday, 09 November 2026 19:08:08
+To: Dong Yin
+Cc: r-devel at r-project.org
+Subject: Re: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+
+Hi Don thanks for the update.
+
+I tried your patch and on my machine it is definitely faster, see
+figures https://github.com/tdhock/atime/issues/135#issuecomment-6748730446
+
+It is faster for all N so as long as the increased memory usage is
+acceptable, I would argue that somebody in R-core should accept the
+patch.
+
+You wrote "what still grows with N^2 is the workspace, and that is
+what limits N" but the emprical memory in the figure seems to be
+linear? I guess the quadratic workspace memory is using fortran not R
+memory allocation? Two ideas,
+
+1. can you please modify the code so that quadratic workspace memory
+uses R memory allocation, so we can see quadratic memory usage in the
+atime figure?
+
+2. Is there a way of reducing that workspace memory from quadratic to linear?
+
+Toby
+
+On Fri, Nov 6, 2026 at 5:30?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+>
+> Hi Toby,
+>
+> Thanks for replying
+>
+> and good idea!
+>
+> the attached patch (against R-devel r90842) adds predict(..., cache = TRUE)
+>
+> on the span = 0.5 error, well, span was passed to predict(), which ignores it, so the fit still used 0.75. It needs to go to loess().
+>
+> also, with or without the patch, the existing workspace limit stops se = TRUE at about N = 46,300 for span = 0.5 (37,800 for 0.75), so N has to stay below that
+>
+> ares <- atime::atime(
+> N = unique(as.integer(10^seq(1, log10(45000), by = 0.1))),
+> setup = {
+> set.seed(20261105)
+> x <- runif(N, -3, 3)
+> y <- sin(x) + rnorm(N, sd = 0.35)
+> f <- loess(y ~ x, span = 0.5)
+> nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+> },
+> seconds.limit = 1,
+> cache.FALSE = predict(f, nd, se = TRUE, cache = FALSE),
+> cache.TRUE = predict(f, nd, se = TRUE, cache = TRUE))
+>
+> in my run cache = FALSE hit the 1 s limit at N = 10,000, and both gave bit for bit identical predictions
+>
+> the gap between the two memory curves is just the new table, which is now allocated with R_alloc as you suggested; the existing workspace still uses R_Calloc, which atime doesn't see
+>
+> i guess the old search is probably what made predict(se = TRUE) grow with N^2. with cache = TRUE the time roughly doubles when N doubles (0.09 s to 0.17 s CPU from N = 20,000 to 40,000), while cache = FALSE roughly quadruples (1.1 s to 4.4 s from 10,000 to 20,000), which fits the log-linear plot you got. what still grows with N^2 is the workspace, and that is what limits N
+>
+> Thanks,
+> Don
+>
+>
+> ________________________________________
+> From: Toby Hocking <tdhock5 at gmail.com>
+> Sent: Friday, 06 November 2026 19:06:03
+> To: Dong Yin
+> Cc: r-devel at r-project.org
+> Subject: Re: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+>
+> also even better if the temporary arrays used the R memory allocation
+> (not fortran), so then we can compare the memory usage (fortran
+> allocations are not accounted for in the atime analysis)? is that
+> possible? (I?m not great at hacking fortran but I know that could work
+> with C)
+>
+> On Fri, Nov 6, 2026 at 2:03?PM Toby Hocking <tdhock5 at gmail.com> wrote:
+> >
+> > Thanks for the response Don. That is interesting.
+> > I tried the span=0.5 but still error on my end.
+> > Decreasing the atime seconds.limit from 1 to 0.1 gives an encouraging
+> > result which looks log linear though
+> > https://github.com/tdhock/atime/issues/135#issuecomment-6692949103
+> >
+> > The improvement would be more convincing if we could run the two
+> > versions side by side in the same R session.
+> > Can you make a patch with a new argument, like predict(cache=TRUE) for
+> > your new version and FALSE for the old version? That way we could run
+> > both in the same R session to more obviously see the improvements.
+> >
+> > On Thu, Nov 5, 2026 at 4:00?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+> > >
+> > > Hi Toby and all,
+> > >
+> > > The list rejected my last message because of the images (again, sorry), so here it is again in text for everyone else. Toby, sorry for the duplicate.
+> > >
+> > > I don't think the error comes from the patch. Stock R 4.5.2 and the unpatched trunk sources stop with the same message, and the same number, at N = 39810:
+> > >
+> > > workspace required (2377642345) is too large probably because of setting 'se = TRUE'.
+> > >
+> > > With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800. Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+> > >
+> > > The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000.
+> > >
+> > > On the scaling: unpatched predict took 0.08, 1.1, 5.2 and 24.2 s for N = 5,000, 10,000, 20,000 and 40,000 at span = 0.5. So below 10,000 it is much steeper than quadratic for me too, then close to quadratic up to 40,000. I'm not sure yet where the extra at small N comes from.
+
+	[[alternative HTML version deleted]]
+
+
+From tdhock5 @end|ng |rom gm@||@com  Tue Nov 10 17:53:29 2026
+From: tdhock5 @end|ng |rom gm@||@com (Toby Hocking)
+Date: Tue, 10 Nov 2026 11:53:29 -0500
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <LO7P265MB19522322E29AF3150A159C0992A6722@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223142C012814DAA59E1CD8A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB19522342D561EFDB5174206EB0A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <CALK03d2FSTXptvsR6CUXOKUouzkKf27XDXxMTh+r7y6GGrRk8Q@mail.gmail.com>
+ <CALK03d1ULodfdzgnBvXZYNjWvAdzgHGzcXRT1H-NnJdFD2QySA@mail.gmail.com>
+ <LO7P265MB195223E2891DDEA7AA93FEE2D2A6762@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <CALK03d1D9qFBFvopoDTH4eKESdujW6+1yPMPNJ_H4PO1FZFHPQ@mail.gmail.com>
+ <LO7P265MB19522322E29AF3150A159C0992A6722@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+Message-ID: <CALK03d2mf0JtAEKcdx_EEm2oaVR7ry2KyiAptPdGRyt7TRrHWA@mail.gmail.com>
+
+Hi Don
+Thanks for the update, this sounds encouraging.
+Please send the patch, and I can try testing it.
+Does "2k LoCs" mean that you propose a diff which modifies 2000 lines
+of code? If so, that is probably difficult for R-core to
+review/accept/maintain, and I would suggest instead creating a package
+with your new code.
+Toby
+
+On Tue, Nov 10, 2026 at 11:43?AM Dong Yin <dy323 at cam.ac.uk> wrote:
+>
+> Hi Toby,
+>
+> Thanks for trying it
+>
+> 1. can you please modify the code so that quadratic workspace memory uses R memory allocation, so we can see quadratic memory usage in the atime figure?
+>
+> yes, i tried moving the big workspace (iv and v in loess_workspace) to R_alloc. atime then shows the quadratic memory, but peak RSS went up about 3 times in my runs, so i'd use that as a measurement build only, i guess? i will think about this a bit further
+>
+> 2. Is there a way of reducing that workspace memory from quadratic to linear?
+>
+> i think so. my understanding is that the workspace is quadratic because predict(se = TRUE) keeps the full vertex coefficient matrix, about (D + 1) x nf x nvmax doubles. we could keep a small record of each vertex's QR and rebuild the coefficients when they are needed? so the extra memory grows linearly with N; I added some iamges in:  https://github.com/tdhock/atime/issues/135
+>
+> so basically if i understood it correct R now fits a small local regression at each vertex and then stores all the coefficients in one table sized for max(200, N) vertices, although with the default settings only a handful exist (17 in your setup). the new code does the same fits in the same order, whjoch is keeps the coefficients of the vertices that really exist up to 64 MB, and for any it can't keep it saves only the few numbers needed to redo that fit later. Same behaviour in gradient checkpointing (https://arxiv.org/abs/1604.06174) and FlashAttention (https://arxiv.org/abs/2205.14135) which were what i was thinking about for this
+>
+> so with your setup (one predictor, span = 0.5, 80 points) the new version is 2 to 6 times faster than the Nov 6 patch at the same N, its native workspace at N = 45,000 is 28 MB instead of 20 GB (peak RSS 0.15 GB vs 4.7 GB), and it keeps going past the old limit (N = 200,000 in 0.15 s CPU). predictions and L were bit for bit identical in every case i compared (will relaly appreciate some double checking if possible thanks!)
+>
+> with 4 predictors my first version was up to 30% slower than the previous patch, but keeping the coefficients up to a fixed cap (64 MB) and rebuilding only the rest fixed that: over 60 settings with 1 to 4 predictors it's now faster in all of them (second figure). I am not sure whether the team would consider this tradeoff as worthy. when many x values are tied and the span is small, some neighbourhoods have zero radius (where R warns "zero-width neighborhood"), and in those cases it now gives exactly the same predictions, warnings and errors as current R.
+>
+> i tested that it also stays bit for bit identical with three BLAS libraries (reference, Accelerate, OpenBLAS). the costs are that for some medium sized fits it can use up to about 28 MB more than the current workspace, and the patch is bigger (it adds renamed copies of dqrdc and dqrsl that also save a few scalars about 2k LoCs which is another trade off). I've only tested on a Mac, so if the approach sounds ok i'll tidy it up and send the patch
+>
+> Thanks,
+> Don
+>
+>
+> ________________________________________
+> From: Toby Hocking <tdhock5 at gmail.com>
+> Sent: Monday, 09 November 2026 19:08:08
+> To: Dong Yin
+> Cc: r-devel at r-project.org
+> Subject: Re: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+>
+> Hi Don thanks for the update.
+>
+> I tried your patch and on my machine it is definitely faster, see
+> figures https://github.com/tdhock/atime/issues/135#issuecomment-6748730446
+>
+> It is faster for all N so as long as the increased memory usage is
+> acceptable, I would argue that somebody in R-core should accept the
+> patch.
+>
+> You wrote "what still grows with N^2 is the workspace, and that is
+> what limits N" but the emprical memory in the figure seems to be
+> linear? I guess the quadratic workspace memory is using fortran not R
+> memory allocation? Two ideas,
+>
+> 1. can you please modify the code so that quadratic workspace memory
+> uses R memory allocation, so we can see quadratic memory usage in the
+> atime figure?
+>
+> 2. Is there a way of reducing that workspace memory from quadratic to linear?
+>
+> Toby
+>
+> On Fri, Nov 6, 2026 at 5:30?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+> >
+> > Hi Toby,
+> >
+> > Thanks for replying
+> >
+> > and good idea!
+> >
+> > the attached patch (against R-devel r90842) adds predict(..., cache = TRUE)
+> >
+> > on the span = 0.5 error, well, span was passed to predict(), which ignores it, so the fit still used 0.75. It needs to go to loess().
+> >
+> > also, with or without the patch, the existing workspace limit stops se = TRUE at about N = 46,300 for span = 0.5 (37,800 for 0.75), so N has to stay below that
+> >
+> > ares <- atime::atime(
+> > N = unique(as.integer(10^seq(1, log10(45000), by = 0.1))),
+> > setup = {
+> > set.seed(20261105)
+> > x <- runif(N, -3, 3)
+> > y <- sin(x) + rnorm(N, sd = 0.35)
+> > f <- loess(y ~ x, span = 0.5)
+> > nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+> > },
+> > seconds.limit = 1,
+> > cache.FALSE = predict(f, nd, se = TRUE, cache = FALSE),
+> > cache.TRUE = predict(f, nd, se = TRUE, cache = TRUE))
+> >
+> > in my run cache = FALSE hit the 1 s limit at N = 10,000, and both gave bit for bit identical predictions
+> >
+> > the gap between the two memory curves is just the new table, which is now allocated with R_alloc as you suggested; the existing workspace still uses R_Calloc, which atime doesn't see
+> >
+> > i guess the old search is probably what made predict(se = TRUE) grow with N^2. with cache = TRUE the time roughly doubles when N doubles (0.09 s to 0.17 s CPU from N = 20,000 to 40,000), while cache = FALSE roughly quadruples (1.1 s to 4.4 s from 10,000 to 20,000), which fits the log-linear plot you got. what still grows with N^2 is the workspace, and that is what limits N
+> >
+> > Thanks,
+> > Don
+> >
+> >
+> > ________________________________________
+> > From: Toby Hocking <tdhock5 at gmail.com>
+> > Sent: Friday, 06 November 2026 19:06:03
+> > To: Dong Yin
+> > Cc: r-devel at r-project.org
+> > Subject: Re: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+> >
+> > also even better if the temporary arrays used the R memory allocation
+> > (not fortran), so then we can compare the memory usage (fortran
+> > allocations are not accounted for in the atime analysis)? is that
+> > possible? (I?m not great at hacking fortran but I know that could work
+> > with C)
+> >
+> > On Fri, Nov 6, 2026 at 2:03?PM Toby Hocking <tdhock5 at gmail.com> wrote:
+> > >
+> > > Thanks for the response Don. That is interesting.
+> > > I tried the span=0.5 but still error on my end.
+> > > Decreasing the atime seconds.limit from 1 to 0.1 gives an encouraging
+> > > result which looks log linear though
+> > > https://github.com/tdhock/atime/issues/135#issuecomment-6692949103
+> > >
+> > > The improvement would be more convincing if we could run the two
+> > > versions side by side in the same R session.
+> > > Can you make a patch with a new argument, like predict(cache=TRUE) for
+> > > your new version and FALSE for the old version? That way we could run
+> > > both in the same R session to more obviously see the improvements.
+> > >
+> > > On Thu, Nov 5, 2026 at 4:00?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+> > > >
+> > > > Hi Toby and all,
+> > > >
+> > > > The list rejected my last message because of the images (again, sorry), so here it is again in text for everyone else. Toby, sorry for the duplicate.
+> > > >
+> > > > I don't think the error comes from the patch. Stock R 4.5.2 and the unpatched trunk sources stop with the same message, and the same number, at N = 39810:
+> > > >
+> > > > workspace required (2377642345) is too large probably because of setting 'se = TRUE'.
+> > > >
+> > > > With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800. Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+> > > >
+> > > > The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000.
+> > > >
+> > > > On the scaling: unpatched predict took 0.08, 1.1, 5.2 and 24.2 s for N = 5,000, 10,000, 20,000 and 40,000 at span = 0.5. So below 10,000 it is much steeper than quadratic for me too, then close to quadratic up to 40,000. I'm not sure yet where the extra at small N comes from.
+
+
+From dy323 @end|ng |rom c@m@@c@uk  Wed Nov 11 08:33:29 2026
+From: dy323 @end|ng |rom c@m@@c@uk (Dong Yin)
+Date: Wed, 11 Nov 2026 07:33:29 +0000
+Subject: [Rd] loess: repeated neighbour list search in ehg191 makes
+ predict(se = TRUE) slow
+In-Reply-To: <CALK03d2mf0JtAEKcdx_EEm2oaVR7ry2KyiAptPdGRyt7TRrHWA@mail.gmail.com>
+References: <LO7P265MB195223B7428F78CD03272BE304A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223066928731782E41F8D5AA6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB195223142C012814DAA59E1CD8A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <LO7P265MB19522342D561EFDB5174206EB0A6772@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <CALK03d2FSTXptvsR6CUXOKUouzkKf27XDXxMTh+r7y6GGrRk8Q@mail.gmail.com>
+ <CALK03d1ULodfdzgnBvXZYNjWvAdzgHGzcXRT1H-NnJdFD2QySA@mail.gmail.com>
+ <LO7P265MB195223E2891DDEA7AA93FEE2D2A6762@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <CALK03d1D9qFBFvopoDTH4eKESdujW6+1yPMPNJ_H4PO1FZFHPQ@mail.gmail.com>
+ <LO7P265MB19522322E29AF3150A159C0992A6722@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+ <CALK03d2mf0JtAEKcdx_EEm2oaVR7ry2KyiAptPdGRyt7TRrHWA@mail.gmail.com>
+Message-ID: <LO7P265MB195223C924BBEDEBF78FCE9CF2A6722@LO7P265MB195223.GBRP265.PROD.OUTLOOK.COM>
+
+Hi Toby,
+
+thank you for reading through all of that and for offering to test it, i really appreciate it that was actually a lot
+
+yes, it was about 2,000 added lines as a diff on top of the previous patch, so i agree, a package is the better form you are right.
+
+since then i removed the parts that turned out not to be needed line by line, and it is now about 1,100 added lines with the same bit for bit results. it also uses less memory (17 MB of native workspace at N = 45,000)
+
+i'll first put the code and all the checks in a repository and invite you there, so you can test it and we can talk it through. if it holds up, that repository becomes the package. i answered your questions about the worst case in the github thread
+
+Thanks again,
+
+Don
+
+
+________________________________________
+From: Toby Hocking <tdhock5 at gmail.com>
+Sent: Tuesday, 10 November 2026 16:53:29
+To: Dong Yin
+Cc: r-devel at r-project.org
+Subject: Re: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+
+Hi Don
+Thanks for the update, this sounds encouraging.
+Please send the patch, and I can try testing it.
+Does "2k LoCs" mean that you propose a diff which modifies 2000 lines
+of code? If so, that is probably difficult for R-core to
+review/accept/maintain, and I would suggest instead creating a package
+with your new code.
+Toby
+
+On Tue, Nov 10, 2026 at 11:43?AM Dong Yin <dy323 at cam.ac.uk> wrote:
+>
+> Hi Toby,
+>
+> Thanks for trying it
+>
+> 1. can you please modify the code so that quadratic workspace memory uses R memory allocation, so we can see quadratic memory usage in the atime figure?
+>
+> yes, i tried moving the big workspace (iv and v in loess_workspace) to R_alloc. atime then shows the quadratic memory, but peak RSS went up about 3 times in my runs, so i'd use that as a measurement build only, i guess? i will think about this a bit further
+>
+> 2. Is there a way of reducing that workspace memory from quadratic to linear?
+>
+> i think so. my understanding is that the workspace is quadratic because predict(se = TRUE) keeps the full vertex coefficient matrix, about (D + 1) x nf x nvmax doubles. we could keep a small record of each vertex's QR and rebuild the coefficients when they are needed? so the extra memory grows linearly with N; I added some iamges in:  https://github.com/tdhock/atime/issues/135
+>
+> so basically if i understood it correct R now fits a small local regression at each vertex and then stores all the coefficients in one table sized for max(200, N) vertices, although with the default settings only a handful exist (17 in your setup). the new code does the same fits in the same order, whjoch is keeps the coefficients of the vertices that really exist up to 64 MB, and for any it can't keep it saves only the few numbers needed to redo that fit later. Same behaviour in gradient checkpointing (https://arxiv.org/abs/1604.06174) and FlashAttention (https://arxiv.org/abs/2205.14135) which were what i was thinking about for this
+>
+> so with your setup (one predictor, span = 0.5, 80 points) the new version is 2 to 6 times faster than the Nov 6 patch at the same N, its native workspace at N = 45,000 is 28 MB instead of 20 GB (peak RSS 0.15 GB vs 4.7 GB), and it keeps going past the old limit (N = 200,000 in 0.15 s CPU). predictions and L were bit for bit identical in every case i compared (will relaly appreciate some double checking if possible thanks!)
+>
+> with 4 predictors my first version was up to 30% slower than the previous patch, but keeping the coefficients up to a fixed cap (64 MB) and rebuilding only the rest fixed that: over 60 settings with 1 to 4 predictors it's now faster in all of them (second figure). I am not sure whether the team would consider this tradeoff as worthy. when many x values are tied and the span is small, some neighbourhoods have zero radius (where R warns "zero-width neighborhood"), and in those cases it now gives exactly the same predictions, warnings and errors as current R.
+>
+> i tested that it also stays bit for bit identical with three BLAS libraries (reference, Accelerate, OpenBLAS). the costs are that for some medium sized fits it can use up to about 28 MB more than the current workspace, and the patch is bigger (it adds renamed copies of dqrdc and dqrsl that also save a few scalars about 2k LoCs which is another trade off). I've only tested on a Mac, so if the approach sounds ok i'll tidy it up and send the patch
+>
+> Thanks,
+> Don
+>
+>
+> ________________________________________
+> From: Toby Hocking <tdhock5 at gmail.com>
+> Sent: Monday, 09 November 2026 19:08:08
+> To: Dong Yin
+> Cc: r-devel at r-project.org
+> Subject: Re: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+>
+> Hi Don thanks for the update.
+>
+> I tried your patch and on my machine it is definitely faster, see
+> figures https://github.com/tdhock/atime/issues/135#issuecomment-6748730446
+>
+> It is faster for all N so as long as the increased memory usage is
+> acceptable, I would argue that somebody in R-core should accept the
+> patch.
+>
+> You wrote "what still grows with N^2 is the workspace, and that is
+> what limits N" but the emprical memory in the figure seems to be
+> linear? I guess the quadratic workspace memory is using fortran not R
+> memory allocation? Two ideas,
+>
+> 1. can you please modify the code so that quadratic workspace memory
+> uses R memory allocation, so we can see quadratic memory usage in the
+> atime figure?
+>
+> 2. Is there a way of reducing that workspace memory from quadratic to linear?
+>
+> Toby
+>
+> On Fri, Nov 6, 2026 at 5:30?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+> >
+> > Hi Toby,
+> >
+> > Thanks for replying
+> >
+> > and good idea!
+> >
+> > the attached patch (against R-devel r90842) adds predict(..., cache = TRUE)
+> >
+> > on the span = 0.5 error, well, span was passed to predict(), which ignores it, so the fit still used 0.75. It needs to go to loess().
+> >
+> > also, with or without the patch, the existing workspace limit stops se = TRUE at about N = 46,300 for span = 0.5 (37,800 for 0.75), so N has to stay below that
+> >
+> > ares <- atime::atime(
+> > N = unique(as.integer(10^seq(1, log10(45000), by = 0.1))),
+> > setup = {
+> > set.seed(20261105)
+> > x <- runif(N, -3, 3)
+> > y <- sin(x) + rnorm(N, sd = 0.35)
+> > f <- loess(y ~ x, span = 0.5)
+> > nd <- data.frame(x = seq(min(x), max(x), length.out = 80L))
+> > },
+> > seconds.limit = 1,
+> > cache.FALSE = predict(f, nd, se = TRUE, cache = FALSE),
+> > cache.TRUE = predict(f, nd, se = TRUE, cache = TRUE))
+> >
+> > in my run cache = FALSE hit the 1 s limit at N = 10,000, and both gave bit for bit identical predictions
+> >
+> > the gap between the two memory curves is just the new table, which is now allocated with R_alloc as you suggested; the existing workspace still uses R_Calloc, which atime doesn't see
+> >
+> > i guess the old search is probably what made predict(se = TRUE) grow with N^2. with cache = TRUE the time roughly doubles when N doubles (0.09 s to 0.17 s CPU from N = 20,000 to 40,000), while cache = FALSE roughly quadruples (1.1 s to 4.4 s from 10,000 to 20,000), which fits the log-linear plot you got. what still grows with N^2 is the workspace, and that is what limits N
+> >
+> > Thanks,
+> > Don
+> >
+> >
+> > ________________________________________
+> > From: Toby Hocking <tdhock5 at gmail.com>
+> > Sent: Friday, 06 November 2026 19:06:03
+> > To: Dong Yin
+> > Cc: r-devel at r-project.org
+> > Subject: Re: loess: repeated neighbour list search in ehg191 makes predict(se = TRUE) slow
+> >
+> > also even better if the temporary arrays used the R memory allocation
+> > (not fortran), so then we can compare the memory usage (fortran
+> > allocations are not accounted for in the atime analysis)? is that
+> > possible? (I?m not great at hacking fortran but I know that could work
+> > with C)
+> >
+> > On Fri, Nov 6, 2026 at 2:03?PM Toby Hocking <tdhock5 at gmail.com> wrote:
+> > >
+> > > Thanks for the response Don. That is interesting.
+> > > I tried the span=0.5 but still error on my end.
+> > > Decreasing the atime seconds.limit from 1 to 0.1 gives an encouraging
+> > > result which looks log linear though
+> > > https://github.com/tdhock/atime/issues/135#issuecomment-6692949103
+> > >
+> > > The improvement would be more convincing if we could run the two
+> > > versions side by side in the same R session.
+> > > Can you make a patch with a new argument, like predict(cache=TRUE) for
+> > > your new version and FALSE for the old version? That way we could run
+> > > both in the same R session to more obviously see the improvements.
+> > >
+> > > On Thu, Nov 5, 2026 at 4:00?PM Dong Yin <dy323 at cam.ac.uk> wrote:
+> > > >
+> > > > Hi Toby and all,
+> > > >
+> > > > The list rejected my last message because of the images (again, sorry), so here it is again in text for everyone else. Toby, sorry for the duplicate.
+> > > >
+> > > > I don't think the error comes from the patch. Stock R 4.5.2 and the unpatched trunk sources stop with the same message, and the same number, at N = 39810:
+> > > >
+> > > > workspace required (2377642345) is too large probably because of setting 'se = TRUE'.
+> > > >
+> > > > With se = TRUE, loess needs a workspace of roughly (D + 1) x nf x N doubles, and with the default span = 0.75 that passes INT_MAX at about N = 37,800. Without the patch your atime run reaches the 1 second limit long before that, so it never gets there. That's also why I used span = 0.5 for my N = 40,000 timings.
+> > > >
+> > > > The patch itself only adds an integer array of nv x N, and nv is 9 here, so about 1.3 MB at N = 37,000.
+> > > >
+> > > > On the scaling: unpatched predict took 0.08, 1.1, 5.2 and 24.2 s for N = 5,000, 10,000, 20,000 and 40,000 at span = 0.5. So below 10,000 it is much steeper than quadratic for me too, then close to quadratic up to 40,000. I'm not sure yet where the extra at small N comes from.
+
+	[[alternative HTML version deleted]]
+
+
+From p@kr|v|t@ky @end|ng |rom un@w@edu@@u  Thu Nov 12 04:40:42 2026
+From: p@kr|v|t@ky @end|ng |rom un@w@edu@@u (Pavel Krivitsky)
+Date: Thu, 12 Nov 2026 03:40:42 +0000
+Subject: [Rd] Why do getNamespaceVersion() and getNamespaceName() return
+ (uninformatively) named vectors?
+Message-ID: <0d181de8add1bb0c971073e310b42dc757fd366f.camel@unsw.edu.au>
+
+Dear All,
+
+Does anyone know if this is an omission or if there is a reason for doing it in this way that I am not seeing? These element names seem to be an artefact of how the information was extracted:
+```
+getNamespaceName("stats")
+#>    name
+#> "stats"
+getNamespaceVersion("stats")
+#> version
+#> "4.7.0"
+```
+This is in contrast to `packageVersion()`, which reads it from the `DESCRIPTION` file but returns an unnamed vector, which leads to unexpected behaviour:
+```
+as.package_version(getNamespaceVersion("stats")) == packageVersion("stats")
+#> [1] TRUE
+identical(as.package_version(getNamespaceVersion("stats")), packageVersion("stats"))
+#> [1] FALSE
+identical(as.package_version(unname(getNamespaceVersion("stats"))), packageVersion("stats"))
+#> [1] TRUE
+```
+
+The attached patch uses `[[]]` rather than `[]` to extract namespace name and version, which removes the names. It doesn't seem to break anything, but, again, there may be another reason.
+
+                                Best Regards,
+                                Pavel
+
+
+This email and any files transmitted with it may contain confidential information. If you believe you have received this email or any of its contents in error, please notify me immediately by return email and destroy this email. Do not use, disseminate, forward, print or copy any contents of an email received in error.
+
+
+-------------- next part --------------
+A non-text attachment was scrubbed...
+Name: unname_getNamespace.patch
+Type: text/x-patch
+Size: 764 bytes
+Desc: unname_getNamespace.patch
+URL: <https://stat.ethz.ch/pipermail/r-devel/attachments/20261112/eee323fd/attachment.bin>
+
+From m@ech|er @end|ng |rom @t@t@m@th@ethz@ch  Fri Nov 13 16:58:58 2026
+From: m@ech|er @end|ng |rom @t@t@m@th@ethz@ch (Martin Maechler)
+Date: Fri, 13 Nov 2026 16:58:58 +0100
+Subject: [Rd] Why do getNamespaceVersion() and getNamespaceName() return
+ (uninformatively) named vectors?
+In-Reply-To: <fake-VM-id.a756c6cdceae77215122789edad66188@talos.iv>
+References: <0d181de8add1bb0c971073e310b42dc757fd366f.camel@unsw.edu.au>
+Message-ID: <27383.13250.117819.823336@stat.math.ethz.ch>
+
+>>>>> Pavel Krivitsky via R-devel 
+>>>>>     on Thu, 12 Nov 2026 03:40:42 +0000 writes:
+
+    > Dear All,
+    > Does anyone know if this is an omission or if there is a reason for doing it in this way that I am not seeing? These element names seem to be an artefact of how the information was extracted:
+    > ```
+    > getNamespaceName("stats")
+    > #>    name
+    > #> "stats"
+    > getNamespaceVersion("stats")
+    > #> version
+    > #> "4.7.0"
+    > ```
+    > This is in contrast to `packageVersion()`, which reads it from the `DESCRIPTION` file but returns an unnamed vector, which leads to unexpected behaviour:
+    > ```
+    > as.package_version(getNamespaceVersion("stats")) == packageVersion("stats")
+    > #> [1] TRUE
+    > identical(as.package_version(getNamespaceVersion("stats")), packageVersion("stats"))
+    > #> [1] FALSE
+    > identical(as.package_version(unname(getNamespaceVersion("stats"))), packageVersion("stats"))
+    > #> [1] TRUE
+    > ```
+
+    > The attached patch uses `[[]]` rather than `[]` to extract
+    > namespace name and version, which removes the names. It
+    > doesn't seem to break anything, but, again, there may be
+    > another reason. 
+
+Thank you, Pavel,
+
+I believe it is a very valid question, and I see that these,
+(single bracket) [-indexing for the  getNamespaceVersion() and
+getNamespaceName() utilities have been there from the very
+beginning when Luke Tierney added namespace support for most
+packages,  svn log  showing
+
+----------------------------------------------------------
+r23392 | luke | 2003-02-27 19:02:45 +0100
+
+Added name space support for packages that do not use methods.
+----------------------------------------------------------
+
+Indeed, the "counterpart" functionality for packages, provided
+via packageDescription() has been using  [[-indexing  on
+purpose, for these.
+
+I'm guessing that these two functions just being simple
+convenience accessors,  Luke Tierney rather emphasized on all
+the other implications and improved semantic namespaces brought
+to R, (and `[..]` has been more "natural" and less typing...).
+
+I even vaguely remember that in these early years of R, most R
+users and developers were unaware of the fine distinction of `[`
+and `[[` for _atomic_ vectors  ... at least I think I myself was
+(not much paying attention to it).
+
+Consequently, I do think your proposed mini-patch makes sense
+really, and should be applied.
+
+I'll do this in my "working version" of R-devel for now,
+preparing to commit unless I see bad effects or we get
+opposition to such a change here.
+
+
+Martin
+
+ 
+    > Best Regards,
+    > Pavel
+
+
+
+    > Index: src/library/base/R/namespace.R
+    > ===================================================================
+    > --- src/library/base/R/namespace.R	(revision 90876)
+    > +++ src/library/base/R/namespace.R	(working copy)
+    > @@ -51,7 +51,7 @@
+    > getNamespaceName <- function(ns) {
+    > ns <- asNamespace(ns)
+    > if (isBaseNamespace(ns)) "base"
+    > -    else .getNamespaceInfo(ns, "spec")["name"]
+    > +    else .getNamespaceInfo(ns, "spec")[["name"]]
+    > }
+ 
+    > getNamespaceVersion <- function(ns) {
+    > @@ -58,7 +58,7 @@
+    > ns <- asNamespace(ns)
+    > if (isBaseNamespace(ns))
+    > c(version = paste(R.version$major, R.version$minor, sep = "."))
+    > -    else .getNamespaceInfo(ns, "spec")["version"]
+    > +    else .getNamespaceInfo(ns, "spec")[["version"]]
+    > }
+ 
+    > getNamespaceExports <- function(ns) {
+
+
