@@ -1913,3 +1913,2234 @@ Best regards,
 Tyler Morgan-Wall
 
 
+From jepu@to @end|ng |rom gm@||@com  Sat Nov 21 19:27:48 2026
+From: jepu@to @end|ng |rom gm@||@com (James Pustejovsky)
+Date: Sat, 21 Nov 2026 12:27:48 -0600
+Subject: [R-pkg-devel] MKL build on CRAN
+Message-ID: <CAFUVuJwgx+SFbzKEkh_kmBj9NicV91agTLfc9dRCJw3oL-8nBw@mail.gmail.com>
+
+Dear all,
+
+Does anyone have a suggestion for reproducing CRAN's MKL checks?
+
+For package lmeInfo, we have been using rhub to run our test suite on their
+MKL container (https://r-hub.github.io/containers/containers.html#mkl),
+both via the rhub package and as a stand-alone Github Action. Our own tests
+all pass but CRAN's MKL check does not.
+
+CRAN's check result:
+https://www.stats.ox.ac.uk/pub/bdr/Rblas/MKL/lmeInfo.out
+Our Github Action:
+https://github.com/jepusto/lmeInfo/actions/runs/44632278268/job/135941754981
+Our rhub check:
+https://github.com/jepusto/lmeInfo/actions/runs/44327151448/job/134881510957
+
+We know how to fix the unit tests. We're just struggling to figure out how
+to validate that our corrections will pass. Thanks for any suggestions
+offered!
+
+Kind Regards,
+James
+
+	[[alternative HTML version deleted]]
+
+
+From murr@y@e||ord @end|ng |rom ot@go@@c@nz  Wed Nov 25 03:09:50 2026
+From: murr@y@e||ord @end|ng |rom ot@go@@c@nz (Murray Efford)
+Date: Wed, 25 Nov 2026 02:09:50 +0000
+Subject: [R-pkg-devel] Follow-up: Check time > 10min (secr)
+Message-ID: <SY9PR01MB9897E026AB43395910A3FDD5AC432@SY9PR01MB9897.ausprd01.prod.outlook.com>
+
+Last June I asked here why secr's Windows pre-test overran 10 minutes when the listed steps summed to far less (https://www.mail-archive.com/r-package-devel at r-project.org/msg10774.html). Replies pointed out that Windows does not itemise installation time, which was the missing piece. Thanks to Sebastian Meyer and Joshua Ulrich for that. A report of what fixed it in the end may help others.
+For secr 5.6.1, winbuilder R-devel gave installation 312 s and check time 905 s (before the changes below). Two changes made the difference.
+1. Combining the C++ files. Each of 21 files took about 3 s to compile regardless of size, because each re-parsed the same headers (Rcpp, RcppParallel, 7 Boost distributions: about 2.6 s of the 3 s). Merging them into one .cpp file cut local install from 107 s to 41 s, and winbuilder installation from 312 s to 84-90 s, check time to 590-649 s. A single file compiled in about 9 s against 65 s for the separate files. I merged into one file rather than a wrapper that #includes the others or a subfolder, because Rcpp::compileAttributes() scans only top-level src/*.cpp and would otherwise lose the exports. -pedantic made no difference to install time.
+2. Not importing terra and raster. Every check step that loads the package pays the load time, and on the Windows pre-test machine each load took about 11 s. Loading secr took 2.9 s locally, of which about 2 s was terra and raster. Moving both to Suggests and registering my S4 methods when they are loaded (via setHook(packageEvent(...)), with the methods stored in a private environment, because the namespace is locked) cut that to 0.9 s. Note that raster imports terra, so one without the other saves nothing. On Winbuilder now: installation 58 s and check time 384 s.
+The cost is a small API change (users must load raster or terra before calling raster(mask)).
+I did this work with the help of Claude (Anthropic's AI assistant), which carried out the timing measurements and drafted the code changes; I reviewed, tested and take responsibility for the results.
+Murray Efford
+
+
+	[[alternative HTML version deleted]]
+
+
+From @|mon@urb@nek @end|ng |rom R-project@org  Wed Nov 25 05:40:55 2026
+From: @|mon@urb@nek @end|ng |rom R-project@org (Simon Urbanek)
+Date: Wed, 25 Nov 2026 17:40:55 +1300
+Subject: [R-pkg-devel] MKL build on CRAN
+In-Reply-To: <CAFUVuJwgx+SFbzKEkh_kmBj9NicV91agTLfc9dRCJw3oL-8nBw@mail.gmail.com>
+References: <CAFUVuJwgx+SFbzKEkh_kmBj9NicV91agTLfc9dRCJw3oL-8nBw@mail.gmail.com>
+Message-ID: <ed385404-0d22-40e6-baf0-c15110d811f2@R-project.org>
+
+James,
+
+have a look at
+
+https://github.com/coatless/docker-r-check
+
+if that helps - it's a set of containers that replicate Linux CRAN 
+checks as close as possible with Docker (many thanks to JJB!).
+
+Cheers,
+Simon
+
+
+
+On 22 Nov 2026, at 07:27, James Pustejovsky <jepusto at gmail.com> wrote:
+> Dear all,
+> 
+> Does anyone have a suggestion for reproducing CRAN's MKL checks?
+> 
+> For package lmeInfo, we have been using rhub to run our test suite on 
+> their
+> MKL container 
+> (https://r-hub.github.io/containers/containers.html#mkl),
+> both via the rhub package and as a stand-alone Github Action. Our own 
+> tests
+> all pass but CRAN's MKL check does not.
+> 
+> CRAN's check result:
+> https://www.stats.ox.ac.uk/pub/bdr/Rblas/MKL/lmeInfo.out
+> Our Github Action:
+> https://github.com/jepusto/lmeInfo/actions/runs/44632278268/job/135941754981
+> Our rhub check:
+> https://github.com/jepusto/lmeInfo/actions/runs/44327151448/job/134881510957
+> 
+> We know how to fix the unit tests. We're just struggling to figure out 
+> how
+> to validate that our corrections will pass. Thanks for any suggestions
+> offered!
+> 
+> Kind Regards,
+> James
+> 
+> 	[[alternative HTML version deleted]]
+> 
+> ______________________________________________
+> R-package-devel at r-project.org mailing list
+> https://stat.ethz.ch/mailman/listinfo/r-package-devel
+
+
+From jepu@to @end|ng |rom gm@||@com  Wed Nov 25 22:43:41 2026
+From: jepu@to @end|ng |rom gm@||@com (James Pustejovsky)
+Date: Wed, 25 Nov 2026 15:43:41 -0600
+Subject: [R-pkg-devel] MKL build on CRAN
+In-Reply-To: <ed385404-0d22-40e6-baf0-c15110d811f2@R-project.org>
+References: <CAFUVuJwgx+SFbzKEkh_kmBj9NicV91agTLfc9dRCJw3oL-8nBw@mail.gmail.com>
+ <ed385404-0d22-40e6-baf0-c15110d811f2@R-project.org>
+Message-ID: <CAFUVuJyupaNPx0_5TkQ3OrtW94LtnZKRwuDwD+-H8k1YOFQXXg@mail.gmail.com>
+
+Simon, thanks for the pointer! I will check it out.
+
+Ivan, thank you for pointing out the difference in MKL builds between rhub
+and CRAN.
+
+James
+
+On Tue, Nov 24, 2026 at 10:41?PM Simon Urbanek <simon.urbanek at r-project.org>
+wrote:
+
+> James,
+>
+> have a look at
+>
+> https://github.com/coatless/docker-r-check
+>
+> if that helps - it's a set of containers that replicate Linux CRAN
+> checks as close as possible with Docker (many thanks to JJB!).
+>
+> Cheers,
+> Simon
+>
+>
+>
+> On 22 Nov 2026, at 07:27, James Pustejovsky <jepusto at gmail.com> wrote:
+> > Dear all,
+> >
+> > Does anyone have a suggestion for reproducing CRAN's MKL checks?
+> >
+> > For package lmeInfo, we have been using rhub to run our test suite on
+> > their
+> > MKL container
+> > (https://r-hub.github.io/containers/containers.html#mkl),
+> > both via the rhub package and as a stand-alone Github Action. Our own
+> > tests
+> > all pass but CRAN's MKL check does not.
+> >
+> > CRAN's check result:
+> > https://www.stats.ox.ac.uk/pub/bdr/Rblas/MKL/lmeInfo.out
+> > Our Github Action:
+> >
+> https://github.com/jepusto/lmeInfo/actions/runs/44632278268/job/135941754981
+> > Our rhub check:
+> >
+> https://github.com/jepusto/lmeInfo/actions/runs/44327151448/job/134881510957
+> >
+> > We know how to fix the unit tests. We're just struggling to figure out
+> > how
+> > to validate that our corrections will pass. Thanks for any suggestions
+> > offered!
+> >
+> > Kind Regards,
+> > James
+> >
+> >       [[alternative HTML version deleted]]
+> >
+> > ______________________________________________
+> > R-package-devel at r-project.org mailing list
+> > https://stat.ethz.ch/mailman/listinfo/r-package-devel
+>
+
+	[[alternative HTML version deleted]]
+
+
+From edd @end|ng |rom deb|@n@org  Wed Nov 25 23:04:47 2026
+From: edd @end|ng |rom deb|@n@org (Dirk Eddelbuettel)
+Date: Wed, 25 Nov 2026 16:04:47 -0600
+Subject: [R-pkg-devel] MKL build on CRAN
+In-Reply-To: <CAFUVuJwgx+SFbzKEkh_kmBj9NicV91agTLfc9dRCJw3oL-8nBw@mail.gmail.com>
+References: <CAFUVuJwgx+SFbzKEkh_kmBj9NicV91agTLfc9dRCJw3oL-8nBw@mail.gmail.com>
+Message-ID: <27399.23423.695077.50533@paul.eddelbuettel.com>
+
+
+On 21 November 2026 at 12:27, James Pustejovsky wrote:
+| We know how to fix the unit tests. We're just struggling to figure out how
+| to validate that our corrections will pass. Thanks for any suggestions
+| offered!
+
+Replication is always the first step. And for that it used to be more
+difficult to get MKL installed -- so I once set up a GitHub repo with a
+script at https://github.com/eddelbuettel/mkl4deb to show how to do that
+based on the 'upstream' Intel repos for Debian / Ubuntu which (at the time)
+were external to the distros.
+
+This repo is now outdated. MKL is now more generally available directly for
+Ubuntu (version 2020.4.304-4 and 2020.4.304-7 packaged for 24.04 and 26.04)
+and also for Debian (same 2020.4.304-7) thanks to some changes in their
+licensing. Regardless the repo of mine still gets hits and stars...
+
+If you prefer a local setup this is another alternative worth exploring.
+Now, as always, a possible 'delta' to the CRAN setup is always a possibly.
+Sadly CRAN does not make it as easy as it could be to reproduce failings
+occurring at their end. Maybe one day we all get to collaborate on genuine
+specs and e.g. Dockerfiles to actually pin this down for good.
+
+Dirk
+
+-- 
+dirk.eddelbuettel.com | @eddelbuettel | edd at debian.org
+
+
+From c@chw@rz@t@t@|uc@ @end|ng |rom gm@||@com  Fri Nov 27 06:32:41 2026
+From: c@chw@rz@t@t@|uc@ @end|ng |rom gm@||@com (Carl Schwarz)
+Date: Thu, 26 Nov 2026 22:32:41 -0700
+Subject: [R-pkg-devel] Which rhub "container" should be used to replicate an
+ error on Debian machine?
+Message-ID: <CADtpigagig8Z0aCk0SGmhHUunEK47++1jEFaxY58j5NeCaivsg@mail.gmail.com>
+
+I'm trying to unarchive a package. It passes the
+usethis::use_github_action() checks on Window release, mac release,
+and ubuntu.
+
+When I submit to CRAN it fails on a Debian machine with message
+ Debian: <https://win-builder.r-project.org/incoming_pretest/SPAS_2026.12.2_20261127_035904/Debian/00check.log>
+
+which says that
+R was compiled by
+    Debian clang version 23.1.4 (2)
+    Debian flang version 23.1.4 (2)
+
+with error messages
+Error(s) in re-building vignettes:
+  ...
+--- re-building ?AutomaticPooling.Rmd? using rmarkdown
+[WARNING] Deprecated: --mathjax. Use --math-method=mathjax[:URL] instead.
+Error parsing YAML metadata at "AutomaticPooling.knit.md" (line 1, column 1):
+AutomaticPooling.knit.md:11:5: ']' is indented too little to end the
+flow sequence
+   |
+11 |     ]
+   |     ^
+Error: processing vignette 'AutomaticPooling.Rmd' failed with diagnostics:
+pandoc document conversion failed with error 64
+
+Apparently the new Pandoc is more strict about the yaml structure.
+
+I've fixed this, but for the life of me, I can't figure out which
+option to use in
+   rhub::rhub_check(platforms = xxx)
+to see if if I've truely fixed the problem before resubmitting to CRAN.
+
+For example, if i use
+    rhub::rhub_check(platforms="ubuntu-clang")
+ because it is an [r-devel-linux-x86_64-debian-clang] so appears to be
+a debian system,but the output says
+   * R was compiled by
+        gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+        GNU Fortran (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+which doesn't appear to be debian???
+
+If I use
+  rhub::rhub_check(platforms = "clang23")
+to match the clang 23.1.4 in the CRAN error message, it stops because
+it cant install the mvtnorm package.
+
+It would be helpful if the CRAN error message somehow identified a
+particular system that was used when an error occured to make it
+easier to check before resubmission.
+
+Thanks
+Carl Schwarz
+
+
+From derekog|e51 @end|ng |rom gm@||@com  Thu Nov 26 23:55:38 2026
+From: derekog|e51 @end|ng |rom gm@||@com (Derek Ogle)
+Date: Thu, 26 Nov 2026 16:55:38 -0600
+Subject: [R-pkg-devel] Inconsistent long-running example
+Message-ID: <CAKKtRk__DE=s3ydNwQqLfyNsCRp-Lm6zvdHmDP1Jq_2o-zJL2Q@mail.gmail.com>
+
+I submitted a new version of my FSA package to CRAN earlier today. It was
+rejected on pre-check with examples that exceeded 10s (apparently due to
+examples for one function) on Windows. Earlier in the day I had checked the
+package (prior to submitting to CRAN) on R-Winbuilder a handful of times.
+The same NOTE about examples exceeding 10s appeared only once, but not the
+other times. I have checked the same source tarball sent to CRAN on
+R-Winbuilder since it was rejected by CRAN and the NOTE has not appeared
+again. For what it is worth I have not seen this NOTE on any of my local
+checks or checks with GitHub actions. Also, for what it is worth, the
+apparent offending function has not been modified in this or many previous
+versions of my package.
+
+This feels like a false positive, or that I hit the CRAN windows server at
+a "bad time", but that seems odd as well. Any thoughts on how I should
+proceed, or troubleshoot this? Thanks.
+
+p.s., Here is the CRAN result with the note
+<https://win-builder.r-project.org/incoming_pretest/FSA_0.10.2_20261126_180000/Windows/00check.log>.
+Here is my latest R-WinBuilder result
+<https://win-builder.r-project.org/5Q47Ss0Y1I2P/00check.log> without any
+notes.
+
+	[[alternative HTML version deleted]]
+
+
+From kry|ov@r00t @end|ng |rom gm@||@com  Sun Nov 29 18:28:55 2026
+From: kry|ov@r00t @end|ng |rom gm@||@com (Ivan Krylov)
+Date: Sun, 29 Nov 2026 20:28:55 +0300
+Subject: [R-pkg-devel] 
+ Which rhub "container" should be used to replicate an
+ error on Debian machine?
+In-Reply-To: <CADtpigagig8Z0aCk0SGmhHUunEK47++1jEFaxY58j5NeCaivsg@mail.gmail.com>
+References: <CADtpigagig8Z0aCk0SGmhHUunEK47++1jEFaxY58j5NeCaivsg@mail.gmail.com>
+Message-ID: <20261129202855.00506b3f@Tarkus>
+
+? Thu, 26 Nov 2026 22:32:41 -0700
+Carl Schwarz <cschwarzstatsfuca at gmail.com> ?????:
+
+> When I submit to CRAN it fails on a Debian machine with message
+>  Debian:
+> <https://win-builder.r-project.org/incoming_pretest/SPAS_2026.12.2_20261127_035904/Debian/00check.log>
+> 
+> which says that
+> R was compiled by
+>     Debian clang version 23.1.4 (2)
+>     Debian flang version 23.1.4 (2)
+
+This machine is most similar to the "r-devel-linux-x86_64-debian-clang"
+CRAN check flavour: 
+https://cran.r-project.org/web/checks/check_flavors.html#r-devel-linux-x86_64-debian-clang
+
+None of the R-hub containers are really similar to it (debian-clang
+uses Trixie, the stable version, not Forky, the next one currently in
+testing). Even ubuntu-next (26.04LTS) only has pandoc 3.7 instead of
+3.14 installed on CRAN [*].
+
+Since all you need to reproduce the problem is the new Pandoc, you
+could try reproducing the problem locally with the binary from
+https://pandoc.org/installing.html (with or without a bwrap
+sandbox or a container).
+
+-- 
+Best regards,
+Ivan
+
+[*] See the 'rcheckserver' *.deb meta-package described at
+https://cran.r-project.org/web/packages/external_libs.html
+
+
+From @pencer@gr@ve@ @end|ng |rom e||ect|vede|en@e@org  Mon Nov 30 00:13:49 2026
+From: @pencer@gr@ve@ @end|ng |rom e||ect|vede|en@e@org (Spencer Graves)
+Date: Sun, 29 Nov 2026 17:13:49 -0600
+Subject: [R-pkg-devel] evaluating test coverage?
+Message-ID: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+
+Hello All,
+
+
+What are current best practices for evaluating test coverage with Github Action?
+
+
+Fourteen months ago Jouni Helske was using covr with bssm. I've cloned his "github.com/helske/bssm" to:
+
+
+https://github.com/sbgraves237/bssm
+
+
+This now stops with an error like:
+
+
+Run covr::codecov()
+   covr::codecov()
+   shell: /usr/local/bin/Rscript {0}
+   env:
+     GITHUB_PAT: ***
+     R_KEEP_PKG_SOURCE: yes
+     R_LIBS_USER: /Users/runner/work/_temp/Library
+     TZ: UTC
+     _R_CHECK_SYSTEM_CLOCK_: FALSE
+     NOT_CRAN: true
+     RSPM: https://packagemanager.posit.co/cran/latest
+     RENV_CONFIG_REPOS_OVERRIDE: https://packagemanager.posit.co/cran/latest
+     R_LIB_FOR_PAK: /Library/Frameworks/R.framework/Resources/site-library
+Error: Error: Can't request an upload from Codecov.
+? HTTP 400 Bad Request.
+? Codecov replied:
+{"message":"Token required - not valid tokenless upload"}
+Execution halted
+Error: Process completed with exit code 1.
+
+
+I think that "R-CMD-check.yaml" and "test-coverage.yaml" in ".github/workflows" need to be modified, but this feels like do-it-yourself lobotomy for me, so I'm asking for help.
+
+
+Thanks, Spencer Graves
+
+
+From roy@mende|@@ohn @end|ng |rom no@@@gov  Mon Nov 30 00:24:13 2026
+From: roy@mende|@@ohn @end|ng |rom no@@@gov (Roy Mendelssohn - NOAA Federal)
+Date: Sun, 29 Nov 2026 15:24:13 -0800
+Subject: [R-pkg-devel] evaluating test coverage?
+In-Reply-To: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+References: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+Message-ID: <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+
+Hi Spencer:
+
+I am not an expert on this,  but my reading is you need a Github token for that to work,  the simplest way I know of setting the token is:
+
+usethis::create_github_token()
+
+
+-Roy
+
+
+> On Nov 29, 2026, at 3:13?PM, Spencer Graves <spencer.graves at effectivedefense.org> wrote:
+> 
+> Hello All,
+> 
+> 
+> What are current best practices for evaluating test coverage with Github Action?
+> 
+> 
+> Fourteen months ago Jouni Helske was using covr with bssm. I've cloned his "github.com/helske/bssm" to:
+> 
+> 
+> https://github.com/sbgraves237/bssm
+> 
+> 
+> This now stops with an error like:
+> 
+> 
+> Run covr::codecov()
+>  covr::codecov()
+>  shell: /usr/local/bin/Rscript {0}
+>  env:
+>    GITHUB_PAT: ***
+>    R_KEEP_PKG_SOURCE: yes
+>    R_LIBS_USER: /Users/runner/work/_temp/Library
+>    TZ: UTC
+>    _R_CHECK_SYSTEM_CLOCK_: FALSE
+>    NOT_CRAN: true
+>    RSPM: https://packagemanager.posit.co/cran/latest
+>    RENV_CONFIG_REPOS_OVERRIDE: https://packagemanager.posit.co/cran/latest
+>    R_LIB_FOR_PAK: /Library/Frameworks/R.framework/Resources/site-library
+> Error: Error: Can't request an upload from Codecov.
+> ? HTTP 400 Bad Request.
+> ? Codecov replied:
+> {"message":"Token required - not valid tokenless upload"}
+> Execution halted
+> Error: Process completed with exit code 1.
+> 
+> 
+> I think that "R-CMD-check.yaml" and "test-coverage.yaml" in ".github/workflows" need to be modified, but this feels like do-it-yourself lobotomy for me, so I'm asking for help.
+> 
+> 
+> Thanks, Spencer Graves
+> 
+> ______________________________________________
+> R-package-devel at r-project.org mailing list
+> https://stat.ethz.ch/mailman/listinfo/r-package-devel
+
+
+From roy@mende|@@ohn @end|ng |rom no@@@gov  Mon Nov 30 00:27:02 2026
+From: roy@mende|@@ohn @end|ng |rom no@@@gov (Roy Mendelssohn - NOAA Federal)
+Date: Sun, 29 Nov 2026 15:27:02 -0800
+Subject: [R-pkg-devel] evaluating test coverage?
+In-Reply-To: <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+References: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+ <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+Message-ID: <582F38C7-3322-494F-A256-93DE8AE7BF72@noaa.gov>
+
+Sorry that was only half an answer.
+
+Make certain you are logged into Gthub before running that command.  It will open a browser to generate a token,  copy that token,
+
+Then to secure the token,  do:
+
+gitcreds::gitcreds_set()
+
+You can verify the setup by:
+
+usethis::git_sitrep()
+
+Hope this fixes the problem
+
+-Roy
+
+
+> On Nov 29, 2026, at 3:24?PM, Roy Mendelssohn - NOAA Federal <roy.mendelssohn at noaa.gov> wrote:
+> 
+> Hi Spencer:
+> 
+> I am not an expert on this,  but my reading is you need a Github token for that to work,  the simplest way I know of setting the token is:
+> 
+> usethis::create_github_token()
+> 
+> 
+> -Roy
+> 
+> 
+>> On Nov 29, 2026, at 3:13?PM, Spencer Graves <spencer.graves at effectivedefense.org> wrote:
+>> 
+>> Hello All,
+>> 
+>> 
+>> What are current best practices for evaluating test coverage with Github Action?
+>> 
+>> 
+>> Fourteen months ago Jouni Helske was using covr with bssm. I've cloned his "github.com/helske/bssm" to:
+>> 
+>> 
+>> https://github.com/sbgraves237/bssm
+>> 
+>> 
+>> This now stops with an error like:
+>> 
+>> 
+>> Run covr::codecov()
+>> covr::codecov()
+>> shell: /usr/local/bin/Rscript {0}
+>> env:
+>>   GITHUB_PAT: ***
+>>   R_KEEP_PKG_SOURCE: yes
+>>   R_LIBS_USER: /Users/runner/work/_temp/Library
+>>   TZ: UTC
+>>   _R_CHECK_SYSTEM_CLOCK_: FALSE
+>>   NOT_CRAN: true
+>>   RSPM: https://packagemanager.posit.co/cran/latest
+>>   RENV_CONFIG_REPOS_OVERRIDE: https://packagemanager.posit.co/cran/latest
+>>   R_LIB_FOR_PAK: /Library/Frameworks/R.framework/Resources/site-library
+>> Error: Error: Can't request an upload from Codecov.
+>> ? HTTP 400 Bad Request.
+>> ? Codecov replied:
+>> {"message":"Token required - not valid tokenless upload"}
+>> Execution halted
+>> Error: Process completed with exit code 1.
+>> 
+>> 
+>> I think that "R-CMD-check.yaml" and "test-coverage.yaml" in ".github/workflows" need to be modified, but this feels like do-it-yourself lobotomy for me, so I'm asking for help.
+>> 
+>> 
+>> Thanks, Spencer Graves
+>> 
+>> ______________________________________________
+>> R-package-devel at r-project.org mailing list
+>> https://stat.ethz.ch/mailman/listinfo/r-package-devel
+> 
+
+
+From @pencer@gr@ve@ @end|ng |rom e||ect|vede|en@e@org  Mon Nov 30 00:35:03 2026
+From: @pencer@gr@ve@ @end|ng |rom e||ect|vede|en@e@org (Spencer Graves)
+Date: Sun, 29 Nov 2026 17:35:03 -0600
+Subject: [R-pkg-devel] evaluating test coverage?
+In-Reply-To: <582F38C7-3322-494F-A256-93DE8AE7BF72@noaa.gov>
+References: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+ <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+ <582F38C7-3322-494F-A256-93DE8AE7BF72@noaa.gov>
+Message-ID: <2ce7ca10-2a0d-48ed-95d4-80d6483cc349@effectivedefense.org>
+
+Logged into "https://github.com/sbgraves237/bssm", what do I do to create an opportunity to input something like, "gitcreds::gitcreds_set()"?
+
+
+Thanks, spencer
+
+
+On 11/29/26 17:27, Roy Mendelssohn - NOAA Federal wrote:
+> Sorry that was only half an answer.
+> 
+> Make certain you are logged into Gthub before running that command.  It will open a browser to generate a token,  copy that token,
+> 
+> Then to secure the token,  do:
+> 
+> gitcreds::gitcreds_set()
+> 
+> You can verify the setup by:
+> 
+> usethis::git_sitrep()
+> 
+> Hope this fixes the problem
+> 
+> -Roy
+> 
+> 
+>> On Nov 29, 2026, at 3:24?PM, Roy Mendelssohn - NOAA Federal <roy.mendelssohn at noaa.gov> wrote:
+>>
+>> Hi Spencer:
+>>
+>> I am not an expert on this,  but my reading is you need a Github token for that to work,  the simplest way I know of setting the token is:
+>>
+>> usethis::create_github_token()
+>>
+>>
+>> -Roy
+>>
+>>
+>>> On Nov 29, 2026, at 3:13?PM, Spencer Graves <spencer.graves at effectivedefense.org> wrote:
+>>>
+>>> Hello All,
+>>>
+>>>
+>>> What are current best practices for evaluating test coverage with Github Action?
+>>>
+>>>
+>>> Fourteen months ago Jouni Helske was using covr with bssm. I've cloned his "github.com/helske/bssm" to:
+>>>
+>>>
+>>> https://github.com/sbgraves237/bssm
+>>>
+>>>
+>>> This now stops with an error like:
+>>>
+>>>
+>>> Run covr::codecov()
+>>> covr::codecov()
+>>> shell: /usr/local/bin/Rscript {0}
+>>> env:
+>>>    GITHUB_PAT: ***
+>>>    R_KEEP_PKG_SOURCE: yes
+>>>    R_LIBS_USER: /Users/runner/work/_temp/Library
+>>>    TZ: UTC
+>>>    _R_CHECK_SYSTEM_CLOCK_: FALSE
+>>>    NOT_CRAN: true
+>>>    RSPM: https://packagemanager.posit.co/cran/latest
+>>>    RENV_CONFIG_REPOS_OVERRIDE: https://packagemanager.posit.co/cran/latest
+>>>    R_LIB_FOR_PAK: /Library/Frameworks/R.framework/Resources/site-library
+>>> Error: Error: Can't request an upload from Codecov.
+>>> ? HTTP 400 Bad Request.
+>>> ? Codecov replied:
+>>> {"message":"Token required - not valid tokenless upload"}
+>>> Execution halted
+>>> Error: Process completed with exit code 1.
+>>>
+>>>
+>>> I think that "R-CMD-check.yaml" and "test-coverage.yaml" in ".github/workflows" need to be modified, but this feels like do-it-yourself lobotomy for me, so I'm asking for help.
+>>>
+>>>
+>>> Thanks, Spencer Graves
+>>>
+>>> ______________________________________________
+>>> R-package-devel at r-project.org mailing list
+>>> https://stat.ethz.ch/mailman/listinfo/r-package-devel
+>>
+>
+
+
+From edd @end|ng |rom deb|@n@org  Mon Nov 30 00:45:12 2026
+From: edd @end|ng |rom deb|@n@org (Dirk Eddelbuettel)
+Date: Sun, 29 Nov 2026 17:45:12 -0600
+Subject: [R-pkg-devel] evaluating test coverage?
+In-Reply-To: <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+References: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+ <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+Message-ID: <27404.47368.145415.548880@paul.eddelbuettel.com>
+
+
+On 29 November 2026 at 15:24, Roy Mendelssohn - NOAA Federal via R-package-devel wrote:
+| I am not an expert on this,  but my reading is you need a Github token for that to work,  the simplest way I know of setting the token is:
+| 
+| usethis::create_github_token()
+
+Almost but not quite. You need a token __for the coverage service__ that is
+requested, here codecov. The error message is plain:
+
+| > ? Codecov replied:
+| > {"message":"Token required - not valid tokenless upload"}
+
+You can request a codecov token at
+
+   https://app.codecov.io/account/github/${YOURNAMEHERE}/org-upload-token
+
+replacing ${YOURNAMEHERE} with your actual (github) account name.
+
+I went through this for some of my repos a few months ago and it is a bit of
+a pain in the rear as you need to do at least these steps:
+
+  - go to codecov.io and request an API token
+  - register the token correctly at the github site
+  - log into codecov and _explicitly_ reactive coverage
+  - possible more I forget now
+
+and if you do all that then things still work and you get updated coverage
+(see eg repos for Rcpp and RcppArmadillo).
+
+In short, codecov.io makes it reasonably clear that they are a commercial
+service so you have to out of your way to request the free coverage analysis
+for an open source repo. At https://app.codecov.io/github/${YOURNAMEHERE} you
+can see which repos are active and which once where but may now be dormant
+given that codecov.io switched at some points years ago to requiring tokens.
+
+Dirk
+
+-- 
+dirk.eddelbuettel.com | @eddelbuettel | edd at debian.org
+
+
+From roy@mende|@@ohn @end|ng |rom no@@@gov  Mon Nov 30 00:46:15 2026
+From: roy@mende|@@ohn @end|ng |rom no@@@gov (Roy Mendelssohn - NOAA Federal)
+Date: Sun, 29 Nov 2026 15:46:15 -0800
+Subject: [R-pkg-devel] evaluating test coverage?
+In-Reply-To: <2ce7ca10-2a0d-48ed-95d4-80d6483cc349@effectivedefense.org>
+References: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+ <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+ <582F38C7-3322-494F-A256-93DE8AE7BF72@noaa.gov>
+ <2ce7ca10-2a0d-48ed-95d4-80d6483cc349@effectivedefense.org>
+Message-ID: <964DC010-2E85-46DB-B7B4-0291649CC62B@noaa.gov>
+
+You must be logged into your own Github account.   When I run the command,  and I am already logged in,  I get a screen like the attached, which I hope comes through,  it confirms your password.
+
+So first,  in your default browser,  log into your Github account.
+
+Then run the command in R.  It will then guide you to generate a token.  Copy and save that token,  and then use the next command to secure the token.
+
+Let me know if that works.
+
+-Roy
+
+
+-------------- next part --------------
+A non-text attachment was scrubbed...
+Name: Screenshot 2026-11-29 at 3.45.32?PM.png
+Type: image/png
+Size: 122549 bytes
+Desc: not available
+URL: <https://stat.ethz.ch/pipermail/r-package-devel/attachments/20261129/ea4817f7/attachment.png>
+
+-------------- next part --------------
+
+
+> On Nov 29, 2026, at 3:35?PM, Spencer Graves <spencer.graves at effectivedefense.org> wrote:
+> 
+> Logged into "https://github.com/sbgraves237/bssm", what do I do to create an opportunity to input something like, "gitcreds::gitcreds_set()"?
+> 
+> 
+> Thanks, spencer
+> 
+> 
+> On 11/29/26 17:27, Roy Mendelssohn - NOAA Federal wrote:
+>> Sorry that was only half an answer.
+>> Make certain you are logged into Gthub before running that command.  It will open a browser to generate a token,  copy that token,
+>> Then to secure the token,  do:
+>> gitcreds::gitcreds_set()
+>> You can verify the setup by:
+>> usethis::git_sitrep()
+>> Hope this fixes the problem
+>> -Roy
+>>> On Nov 29, 2026, at 3:24?PM, Roy Mendelssohn - NOAA Federal <roy.mendelssohn at noaa.gov> wrote:
+>>> 
+>>> Hi Spencer:
+>>> 
+>>> I am not an expert on this,  but my reading is you need a Github token for that to work,  the simplest way I know of setting the token is:
+>>> 
+>>> usethis::create_github_token()
+>>> 
+>>> 
+>>> -Roy
+>>> 
+>>> 
+>>>> On Nov 29, 2026, at 3:13?PM, Spencer Graves <spencer.graves at effectivedefense.org> wrote:
+>>>> 
+>>>> Hello All,
+>>>> 
+>>>> 
+>>>> What are current best practices for evaluating test coverage with Github Action?
+>>>> 
+>>>> 
+>>>> Fourteen months ago Jouni Helske was using covr with bssm. I've cloned his "github.com/helske/bssm" to:
+>>>> 
+>>>> 
+>>>> https://github.com/sbgraves237/bssm
+>>>> 
+>>>> 
+>>>> This now stops with an error like:
+>>>> 
+>>>> 
+>>>> Run covr::codecov()
+>>>> covr::codecov()
+>>>> shell: /usr/local/bin/Rscript {0}
+>>>> env:
+>>>>   GITHUB_PAT: ***
+>>>>   R_KEEP_PKG_SOURCE: yes
+>>>>   R_LIBS_USER: /Users/runner/work/_temp/Library
+>>>>   TZ: UTC
+>>>>   _R_CHECK_SYSTEM_CLOCK_: FALSE
+>>>>   NOT_CRAN: true
+>>>>   RSPM: https://packagemanager.posit.co/cran/latest
+>>>>   RENV_CONFIG_REPOS_OVERRIDE: https://packagemanager.posit.co/cran/latest
+>>>>   R_LIB_FOR_PAK: /Library/Frameworks/R.framework/Resources/site-library
+>>>> Error: Error: Can't request an upload from Codecov.
+>>>> ? HTTP 400 Bad Request.
+>>>> ? Codecov replied:
+>>>> {"message":"Token required - not valid tokenless upload"}
+>>>> Execution halted
+>>>> Error: Process completed with exit code 1.
+>>>> 
+>>>> 
+>>>> I think that "R-CMD-check.yaml" and "test-coverage.yaml" in ".github/workflows" need to be modified, but this feels like do-it-yourself lobotomy for me, so I'm asking for help.
+>>>> 
+>>>> 
+>>>> Thanks, Spencer Graves
+>>>> 
+>>>> ______________________________________________
+>>>> R-package-devel at r-project.org mailing list
+>>>> https://stat.ethz.ch/mailman/listinfo/r-package-devel
+>>> 
+
+
+From roy@mende|@@ohn @end|ng |rom no@@@gov  Mon Nov 30 00:48:28 2026
+From: roy@mende|@@ohn @end|ng |rom no@@@gov (Roy Mendelssohn - NOAA Federal)
+Date: Sun, 29 Nov 2026 15:48:28 -0800
+Subject: [R-pkg-devel] evaluating test coverage?
+In-Reply-To: <27404.47368.145415.548880@paul.eddelbuettel.com>
+References: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+ <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+ <27404.47368.145415.548880@paul.eddelbuettel.com>
+Message-ID: <303A8DF4-DCEE-42BB-B57B-CCE4E8932F90@noaa.gov>
+
+Thanks!  I came close.  As I said I am no expert on this,  I just have this in my notes in general when I have a similar problem.  Just thought not a lot of people may be reading this list this time on a Sunday in the states.
+
+Hope it gets resolved.
+
+-Roy
+
+> On Nov 29, 2026, at 3:45?PM, Dirk Eddelbuettel <edd at debian.org> wrote:
+> 
+> 
+> On 29 November 2026 at 15:24, Roy Mendelssohn - NOAA Federal via R-package-devel wrote:
+> | I am not an expert on this,  but my reading is you need a Github token for that to work,  the simplest way I know of setting the token is:
+> | 
+> | usethis::create_github_token()
+> 
+> Almost but not quite. You need a token __for the coverage service__ that is
+> requested, here codecov. The error message is plain:
+> 
+> | > ? Codecov replied:
+> | > {"message":"Token required - not valid tokenless upload"}
+> 
+> You can request a codecov token at
+> 
+>   https://app.codecov.io/account/github/${YOURNAMEHERE}/org-upload-token
+> 
+> replacing ${YOURNAMEHERE} with your actual (github) account name.
+> 
+> I went through this for some of my repos a few months ago and it is a bit of
+> a pain in the rear as you need to do at least these steps:
+> 
+>  - go to codecov.io and request an API token
+>  - register the token correctly at the github site
+>  - log into codecov and _explicitly_ reactive coverage
+>  - possible more I forget now
+> 
+> and if you do all that then things still work and you get updated coverage
+> (see eg repos for Rcpp and RcppArmadillo).
+> 
+> In short, codecov.io makes it reasonably clear that they are a commercial
+> service so you have to out of your way to request the free coverage analysis
+> for an open source repo. At https://app.codecov.io/github/${YOURNAMEHERE} you
+> can see which repos are active and which once where but may now be dormant
+> given that codecov.io switched at some points years ago to requiring tokens.
+> 
+> Dirk
+> 
+> -- 
+> dirk.eddelbuettel.com | @eddelbuettel | edd at debian.org
+
+
+From @ergue|@@oko| @end|ng |rom gm@||@com  Mon Nov 30 10:20:05 2026
+From: @ergue|@@oko| @end|ng |rom gm@||@com (Serguei Sokol)
+Date: Mon, 30 Nov 2026 10:20:05 +0100
+Subject: [R-pkg-devel] Inconsistent long-running example
+In-Reply-To: <CAKKtRk__DE=s3ydNwQqLfyNsCRp-Lm6zvdHmDP1Jq_2o-zJL2Q@mail.gmail.com>
+References: <CAKKtRk__DE=s3ydNwQqLfyNsCRp-Lm6zvdHmDP1Jq_2o-zJL2Q@mail.gmail.com>
+Message-ID: <b3b38ab8-346f-497c-a28a-d780b8e69f28@gmail.com>
+
+Hi Derek,
+
+Even winbuild reports 21 s for your examples which is beyond allowed 10 
+s. What is usually advised in this situation is that you drastically 
+downsize your examples to run on tiny cases to show just how to use, not 
+how well it runs on real problems.
+
+Best,
+Serguei.
+
+Le 26/11/2026 ? 23:55, Derek Ogle a ?crit?:
+> I submitted a new version of my FSA package to CRAN earlier today. It was
+> rejected on pre-check with examples that exceeded 10s (apparently due to
+> examples for one function) on Windows. Earlier in the day I had checked the
+> package (prior to submitting to CRAN) on R-Winbuilder a handful of times.
+> The same NOTE about examples exceeding 10s appeared only once, but not the
+> other times. I have checked the same source tarball sent to CRAN on
+> R-Winbuilder since it was rejected by CRAN and the NOTE has not appeared
+> again. For what it is worth I have not seen this NOTE on any of my local
+> checks or checks with GitHub actions. Also, for what it is worth, the
+> apparent offending function has not been modified in this or many previous
+> versions of my package.
+> 
+> This feels like a false positive, or that I hit the CRAN windows server at
+> a "bad time", but that seems odd as well. Any thoughts on how I should
+> proceed, or troubleshoot this? Thanks.
+> 
+> p.s., Here is the CRAN result with the note
+> <https://win-builder.r-project.org/incoming_pretest/FSA_0.10.2_20261126_180000/Windows/00check.log>.
+> Here is my latest R-WinBuilder result
+> <https://win-builder.r-project.org/5Q47Ss0Y1I2P/00check.log> without any
+> notes.
+> 
+> 	[[alternative HTML version deleted]]
+> 
+> ______________________________________________
+> R-package-devel at r-project.org mailing list
+> https://stat.ethz.ch/mailman/listinfo/r-package-devel
+
+
+From derekog|e51 @end|ng |rom gm@||@com  Mon Nov 30 15:06:08 2026
+From: derekog|e51 @end|ng |rom gm@||@com (Derek Ogle)
+Date: Mon, 30 Nov 2026 08:06:08 -0600
+Subject: [R-pkg-devel] Inconsistent long-running example
+In-Reply-To: <b3b38ab8-346f-497c-a28a-d780b8e69f28@gmail.com>
+References: <CAKKtRk__DE=s3ydNwQqLfyNsCRp-Lm6zvdHmDP1Jq_2o-zJL2Q@mail.gmail.com>
+ <b3b38ab8-346f-497c-a28a-d780b8e69f28@gmail.com>
+Message-ID: <CAKKtRk9ubxFrrfXQRR_JJGTsidMTD9M5NhBdsOeVn9fxqiC9bA@mail.gmail.com>
+
+All,
+
+Without any further intervention from me (or notification from CRAN), the
+package was passed onto CRAN fairly soon after my initial message. The new
+version is now almost completely built on CRAN without incident. Thank you
+for the two replies, and thanks to the CRAN folks that must have moved my
+package forward.
+
+On Mon, Nov 30, 2026 at 3:20?AM Serguei Sokol <serguei.sokol at gmail.com>
+wrote:
+
+> Hi Derek,
+>
+> Even winbuild reports 21 s for your examples which is beyond allowed 10
+> s. What is usually advised in this situation is that you drastically
+> downsize your examples to run on tiny cases to show just how to use, not
+> how well it runs on real problems.
+>
+> Best,
+> Serguei.
+>
+> Le 26/11/2026 ? 23:55, Derek Ogle a ?crit :
+> > I submitted a new version of my FSA package to CRAN earlier today. It was
+> > rejected on pre-check with examples that exceeded 10s (apparently due to
+> > examples for one function) on Windows. Earlier in the day I had checked
+> the
+> > package (prior to submitting to CRAN) on R-Winbuilder a handful of times.
+> > The same NOTE about examples exceeding 10s appeared only once, but not
+> the
+> > other times. I have checked the same source tarball sent to CRAN on
+> > R-Winbuilder since it was rejected by CRAN and the NOTE has not appeared
+> > again. For what it is worth I have not seen this NOTE on any of my local
+> > checks or checks with GitHub actions. Also, for what it is worth, the
+> > apparent offending function has not been modified in this or many
+> previous
+> > versions of my package.
+> >
+> > This feels like a false positive, or that I hit the CRAN windows server
+> at
+> > a "bad time", but that seems odd as well. Any thoughts on how I should
+> > proceed, or troubleshoot this? Thanks.
+> >
+> > p.s., Here is the CRAN result with the note
+> > <
+> https://win-builder.r-project.org/incoming_pretest/FSA_0.10.2_20261126_180000/Windows/00check.log
+> >.
+> > Here is my latest R-WinBuilder result
+> > <https://win-builder.r-project.org/5Q47Ss0Y1I2P/00check.log> without any
+> > notes.
+> >
+> >       [[alternative HTML version deleted]]
+> >
+> > ______________________________________________
+> > R-package-devel at r-project.org mailing list
+> > https://stat.ethz.ch/mailman/listinfo/r-package-devel
+>
+>
+
+	[[alternative HTML version deleted]]
+
+
+From c@chw@rz@t@t@|uc@ @end|ng |rom gm@||@com  Mon Nov 30 16:23:38 2026
+From: c@chw@rz@t@t@|uc@ @end|ng |rom gm@||@com (Carl Schwarz)
+Date: Mon, 30 Nov 2026 08:23:38 -0700
+Subject: [R-pkg-devel] 
+ Which rhub "container" should be used to replicate an
+ error on Debian machine? (Ivan Krylov)
+Message-ID: <CADtpigbt1x3jQpxRyu=81T8eDo4=b7h++RueJ9Gtc1KCUMP65g@mail.gmail.com>
+
+Thank Ivan... Updating my Pandoc on my local machine enabled me to
+reproduce the error on my local Mac and so I can now check to see if
+I've resolved the issue.
+
+Turns out that Pandoc does not get automatically updated. Quarto uses
+its own local version of Pandoc which is different from the version
+used by R checks etc and that gets updated when you update Quarto.
+
+I updated my "non-Quarto -Pandoc" from Pandoc 2.5 to 3.14 which then
+triggered the error message when checking the package using
+Rstudio->Build->Check package.
+
+Thanks.
+Carl Schwarz
+
+
+From edd @end|ng |rom deb|@n@org  Mon Nov 30 20:44:34 2026
+From: edd @end|ng |rom deb|@n@org (Dirk Eddelbuettel)
+Date: Mon, 30 Nov 2026 13:44:34 -0600
+Subject: [R-pkg-devel] evaluating test coverage?
+In-Reply-To: <CAMigB8HBuHrua7J_a3nCvEKZmg7S5Buc4ZcTNi_jWk5DWTV7pA@mail.gmail.com>
+References: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+ <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+ <27404.47368.145415.548880@paul.eddelbuettel.com>
+ <CAMigB8HBuHrua7J_a3nCvEKZmg7S5Buc4ZcTNi_jWk5DWTV7pA@mail.gmail.com>
+Message-ID: <27405.53794.471806.496517@paul.eddelbuettel.com>
+
+
+On 30 November 2026 at 10:13, Trevor Davis wrote:
+| In your GitHub Actions test coverage configuration file it needs to
+| set up an environmental variable with your codecov token so covr knows
+| what your token is---my own files have an `env` block like:
+| 
+| ```yml
+|     env:
+|       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+|       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+|       NOT_CRAN: true
+| ```
+
+Thanks for adding that, Travis. In my ci.yaml files (based on r-ci) I also
+ensure the token, stored as a repository secret for actions, is passed on so
+that the `covr` package can pick it up and pass to the codecov.io service:
+
+```yaml
+      - name: Coverage
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: ./run.sh coverage
+```
+
+Dirk
+
+-- 
+dirk.eddelbuettel.com | @eddelbuettel | edd at debian.org
+
+
+From trevor@|@d@v|@ @end|ng |rom gm@||@com  Mon Nov 30 19:13:33 2026
+From: trevor@|@d@v|@ @end|ng |rom gm@||@com (Trevor Davis)
+Date: Mon, 30 Nov 2026 10:13:33 -0800
+Subject: [R-pkg-devel] evaluating test coverage?
+In-Reply-To: <27404.47368.145415.548880@paul.eddelbuettel.com>
+References: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+ <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+ <27404.47368.145415.548880@paul.eddelbuettel.com>
+Message-ID: <CAMigB8HBuHrua7J_a3nCvEKZmg7S5Buc4ZcTNi_jWk5DWTV7pA@mail.gmail.com>
+
+Dirk correctly writes:
+
+> I went through this for some of my repos a few months ago and it is a bit of
+> a pain in the rear as you need to do at least these steps:
+>
+ > - go to codecov.io and request an API token
+ > - register the token correctly at the github site
+ > - log into codecov and _explicitly_ reactive coverage
+ > - possible more I forget now
+>
+
+If you have the `gh` CLI utility installed you can tell if you have
+registered a codecov token for a given repository as a GitHub repo
+"secret" with `gh secret list` or in R with {ghcli} with
+`ghcli::gh_secret_list()` and making sure there is a `CODECOV_TOKEN`
+in there.
+
+In your GitHub Actions test coverage configuration file it needs to
+set up an environmental variable with your codecov token so covr knows
+what your token is---my own files have an `env` block like:
+
+```yml
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      NOT_CRAN: true
+```
+
+Trevor
+
+
+On Sun, Nov 29, 2026 at 3:54?PM Dirk Eddelbuettel <edd at debian.org> wrote:
+>
+>
+> On 29 November 2026 at 15:24, Roy Mendelssohn - NOAA Federal via R-package-devel wrote:
+> | I am not an expert on this,  but my reading is you need a Github token for that to work,  the simplest way I know of setting the token is:
+> |
+> | usethis::create_github_token()
+>
+> Almost but not quite. You need a token __for the coverage service__ that is
+> requested, here codecov. The error message is plain:
+>
+> | > ? Codecov replied:
+> | > {"message":"Token required - not valid tokenless upload"}
+>
+> You can request a codecov token at
+>
+>    https://app.codecov.io/account/github/${YOURNAMEHERE}/org-upload-token
+>
+> replacing ${YOURNAMEHERE} with your actual (github) account name.
+>
+> I went through this for some of my repos a few months ago and it is a bit of
+> a pain in the rear as you need to do at least these steps:
+>
+>   - go to codecov.io and request an API token
+>   - register the token correctly at the github site
+>   - log into codecov and _explicitly_ reactive coverage
+>   - possible more I forget now
+>
+> and if you do all that then things still work and you get updated coverage
+> (see eg repos for Rcpp and RcppArmadillo).
+>
+> In short, codecov.io makes it reasonably clear that they are a commercial
+> service so you have to out of your way to request the free coverage analysis
+> for an open source repo. At https://app.codecov.io/github/${YOURNAMEHERE} you
+> can see which repos are active and which once where but may now be dormant
+> given that codecov.io switched at some points years ago to requiring tokens.
+>
+> Dirk
+>
+> --
+> dirk.eddelbuettel.com | @eddelbuettel | edd at debian.org
+>
+> ______________________________________________
+> R-package-devel at r-project.org mailing list
+> https://stat.ethz.ch/mailman/listinfo/r-package-devel
+
+
+From edd @end|ng |rom deb|@n@org  Fri Dec  4 13:58:38 2026
+From: edd @end|ng |rom deb|@n@org (Dirk Eddelbuettel)
+Date: Fri, 4 Dec 2026 06:58:38 -0600
+Subject: [R-pkg-devel] evaluating test coverage?
+In-Reply-To: <27405.53794.471806.496517@paul.eddelbuettel.com>
+References: <af03c869-70ad-4126-ad5b-17bf949d0b58@effectivedefense.org>
+ <BC7E886F-7420-4565-8205-41E32F79F39C@noaa.gov>
+ <27404.47368.145415.548880@paul.eddelbuettel.com>
+ <CAMigB8HBuHrua7J_a3nCvEKZmg7S5Buc4ZcTNi_jWk5DWTV7pA@mail.gmail.com>
+ <27405.53794.471806.496517@paul.eddelbuettel.com>
+Message-ID: <27410.47358.478858.257566@paul.eddelbuettel.com>
+
+
+To round this thread out, I just enabled coverage at a repo I did not have
+coverage on before.
+
+In short, one must
+ - go to https://app.codecov.io/gh/GITHUB_ACCOUNT, select the repo
+   (and possibly 'sync' first to see it) and hit 'configure', then one
+ - go to https://app.codecov.io/gh/GITHUB_ACCOUNT/GITHUB_REPO/new
+   - use the defaults are good and sufficient for GitHub but 
+   - note 'step 2' about repository token and where to put it at GitHub
+ - must activate in the github action yaml; package covr does most of the work
+ - likely use covr as sufficient
+   - usethis and alike have a stanza to set this up, maybe see covr docs
+   - in my case the stub in the ci.yaml from my r-ci [1] works as well
+ - run an action at GitHub to completion and check the log for
+   - 'Coverage uploaded to Codecov: \
+      https://app.codecov.io/github/GITHUB_ACCOUNT/GITHUB_REPO/commit/SHA1'
+
+So it is a bit of an interplay between github settings and codecov
+settings. Maybe some setup-helper packages like 'usethis' cover it all, doing
+it by hand is quick too provided one knows where to look. It clearly helps to
+have done it once before and yes, it is tedious at first.
+
+But then coverage just runs ...
+
+Dirk
+
+[1] https://eddelbuettel.github.io/r-ci/
+ 
+-- 
+dirk.eddelbuettel.com | @eddelbuettel | edd at debian.org
+
+
+From n@r@@ @end|ng |rom @t@n|ord@edu  Fri Dec  4 16:37:23 2026
+From: n@r@@ @end|ng |rom @t@n|ord@edu (Balasubramanian Narasimhan)
+Date: Fri, 4 Dec 2026 15:37:23 +0000
+Subject: [R-pkg-devel] CRAN Windows binaries not being published since
+ 2026-11-26?
+Message-ID: <C39D97EA-7B6B-4835-83A3-E186F6FF0432@stanford.edu>
+
+It seems no Windows binary has been published for any package since 26 November for R-release, 28 November for R-oldrel and 29 November for R-devel.
+
+  ???????????????????????????????????????????????????????????????????????????????????????????????????????????????????
+  ?       R version        ?            Index URL (master cran.r-project.org)            ?   Last modified (GMT)    ?
+  ???????????????????????????????????????????????????????????????????????????????????????????????????????????????????
+  ? R-release 4.6          ? https://cran.r-project.org/bin/windows/contrib/4.6/PACKAGES ? Thu 26 Nov 2026 01:47:59 ?
+  ???????????????????????????????????????????????????????????????????????????????????????????????????????????????????
+  ? R-oldrel 4.5           ? https://cran.r-project.org/bin/windows/contrib/4.5/PACKAGES ? Sat 28 Nov 2026 01:46:49 ?
+  ???????????????????????????????????????????????????????????????????????????????????????????????????????????????????
+  ? R-devel 4.7            ? https://cran.r-project.org/bin/windows/contrib/4.7/PACKAGES ? Sun 29 Nov 2026 01:56:24 ?
+  ???????????????????????????????????????????????????????????????????????????????????????????????????????????????????
+  ? Source, for comparison ? https://cran.r-project.org/src/contrib/PACKAGES             ? Fri 4 Dec 2026 15:31:27  ?
+  ???????????????????????????????????????????????????????????????????????????????????????????????????????????????????
+
+-Naras
+
+
+	[[alternative HTML version deleted]]
+
+
+From n@r@@ @end|ng |rom @t@n|ord@edu  Fri Dec  4 16:43:06 2026
+From: n@r@@ @end|ng |rom @t@n|ord@edu (Balasubramanian Narasimhan)
+Date: Fri, 4 Dec 2026 15:43:06 +0000
+Subject: [R-pkg-devel] CRAN Windows binaries not being published since
+ 2026-11-26?
+In-Reply-To: <C39D97EA-7B6B-4835-83A3-E186F6FF0432@stanford.edu>
+References: <C39D97EA-7B6B-4835-83A3-E186F6FF0432@stanford.edu>
+Message-ID: <41D5F0B6-840A-41AD-A942-EF329A73F5D0@stanford.edu>
+
+Oops, apologies for the html crud in the earlier email.  Here is a plain text of last modified dates.
+
+https://cran.r-project.org/bin/windows/contrib/4.6/PACKAGES modified Thu 26 Nov 2026 01:47:59 (GMT)
+
+https://cran.r-project.org/bin/windows/contrib/4.5/PACKAGES modified Sat 28 Nov 2026 01:46:49 (GMT)
+
+https://cran.r-project.org/bin/windows/contrib/4.7/PACKAGES modified Sun 29 Nov 2026 01:56:2 (GMT)
+
+https://cran.r-project.org/bin/windows/contrib/4.7/PACKAGES modified Sun 29 Nov 2026 01:56:24 (GMT)
+
+-Naras
+
+
+
+	[[alternative HTML version deleted]]
+
+
+From ||gge@ @end|ng |rom @t@t|@t|k@tu-dortmund@de  Fri Dec  4 17:00:13 2026
+From: ||gge@ @end|ng |rom @t@t|@t|k@tu-dortmund@de (Uwe Ligges)
+Date: Fri, 4 Dec 2026 17:00:13 +0100
+Subject: [R-pkg-devel] CRAN Windows binaries not being published since
+ 2026-11-26?
+In-Reply-To: <41D5F0B6-840A-41AD-A942-EF329A73F5D0@stanford.edu>
+References: <C39D97EA-7B6B-4835-83A3-E186F6FF0432@stanford.edu>
+ <41D5F0B6-840A-41AD-A942-EF329A73F5D0@stanford.edu>
+Message-ID: <6a1aabbd-9c43-45a3-91f4-fd451c77ccf4@statistik.tu-dortmund.de>
+
+Thanks, will fix,
+Uwe
+
+
+On 04.12.2026 16:43, Balasubramanian Narasimhan wrote:
+> Oops, apologies for the html crud in the earlier email.  Here is a plain text of last modified dates.
+> 
+> https://cran.r-project.org/bin/windows/contrib/4.6/PACKAGES modified Thu 26 Nov 2026 01:47:59 (GMT)
+> 
+> https://cran.r-project.org/bin/windows/contrib/4.5/PACKAGES modified Sat 28 Nov 2026 01:46:49 (GMT)
+> 
+> https://cran.r-project.org/bin/windows/contrib/4.7/PACKAGES modified Sun 29 Nov 2026 01:56:2 (GMT)
+> 
+> https://cran.r-project.org/bin/windows/contrib/4.7/PACKAGES modified Sun 29 Nov 2026 01:56:24 (GMT)
+> 
+> -Naras
+> 
+> 
+> 
+> 	[[alternative HTML version deleted]]
+> 
+> ______________________________________________
+> R-package-devel at r-project.org mailing list
+> https://stat.ethz.ch/mailman/listinfo/r-package-devel
+
+
+From kev|n@r@coombe@ @end|ng |rom gm@||@com  Tue Dec  8 21:35:44 2026
+From: kev|n@r@coombe@ @end|ng |rom gm@||@com (Kevin R. Coombes)
+Date: Tue, 8 Dec 2026 15:35:44 -0500
+Subject: [R-pkg-devel] Imports failing when class and constructor function
+ have the same name
+Message-ID: <a43eb824-9db2-4e94-95c3-7c932f77f7cf@gmail.com>
+
+Hello,
+
+A package that I have had on CRAN for some time has started failing in 
+the newest version of R (4.6.2) and of BioConductor (3.24).
+
+The package is called SVAlignR. (Source is available at 
+gitlab.com/krcoombes/clonefinderpkg, in the subfolder "pkg/SVAlignR").? 
+The package uses a function, "AAStringSet" from the "Biostrings" package 
+(version 2.82.0).
+
+My DESCRIPTION file includes the line
+ ? ?Imports: Biostrings
+and my NAMESPACE file includes the line
+ ? ?importFrom("Biostrings", "AAStringSet")
+
+However, the following line in the code of one of my internal functions
+ ? ?sva? <- try(align(enc, mysub, gapO, gapE), silent = TRUE)
+fails. It returns a "try-error" with the message
+ ? ?could not find function "AAStringSet"
+
+When running the code line-by-line, I get the same error. However, if I 
+explicitly invoke the instruction
+ ? ?library(Biostrings)
+the error goes away, and the function works as expected. However, it is 
+also worth noting that when simply calling
+ ? ?requireNamespace("Biostrings")
+without the call to "library", the error persists. Also, changing the 
+function call internally to my "align" function to use the fully 
+qualified form Biostrings::AAStringSet also does not get rid of the error.
+
+It is probably also worth noting that Biostrings exports both a *class* 
+called "AAStringSet" and a *function*? called "AAStringSet" (which is 
+used to construct objects of the class).
+
+This code worked in several previous version of R and of BioConductor. 
+Does anyone know why it is failing now? And does anyone have a 
+suggestion for how to fix it other than changing "Imports: Biostrings" 
+to "Depends: Biostrings"?
+
+Thanks in advance,
+ ? ? Kevin
+
+
+From murdoch@dunc@n @end|ng |rom gm@||@com  Tue Dec  8 21:52:53 2026
+From: murdoch@dunc@n @end|ng |rom gm@||@com (Duncan Murdoch)
+Date: Tue, 8 Dec 2026 15:52:53 -0500
+Subject: [R-pkg-devel] 
+ Imports failing when class and constructor function
+ have the same name
+In-Reply-To: <a43eb824-9db2-4e94-95c3-7c932f77f7cf@gmail.com>
+References: <a43eb824-9db2-4e94-95c3-7c932f77f7cf@gmail.com>
+Message-ID: <e9e0ba08-1e09-47cb-96be-a3b9698975b4@gmail.com>
+
+On 2026-12-08 3:35 p.m., Kevin R. Coombes wrote:
+> Hello,
+> 
+> A package that I have had on CRAN for some time has started failing in
+> the newest version of R (4.6.2) and of BioConductor (3.24).
+> 
+> The package is called SVAlignR. (Source is available at
+> gitlab.com/krcoombes/clonefinderpkg, in the subfolder "pkg/SVAlignR").
+> The package uses a function, "AAStringSet" from the "Biostrings" package
+> (version 2.82.0).
+> 
+> My DESCRIPTION file includes the line
+>   ? ?Imports: Biostrings
+> and my NAMESPACE file includes the line
+>   ? ?importFrom("Biostrings", "AAStringSet")
+> 
+> However, the following line in the code of one of my internal functions
+>   ? ?sva? <- try(align(enc, mysub, gapO, gapE), silent = TRUE)
+> fails. It returns a "try-error" with the message
+>   ? ?could not find function "AAStringSet"
+> 
+> When running the code line-by-line, I get the same error. However, if I
+> explicitly invoke the instruction
+>   ? ?library(Biostrings)
+> the error goes away, and the function works as expected. However, it is
+> also worth noting that when simply calling
+>   ? ?requireNamespace("Biostrings")
+> without the call to "library", the error persists. Also, changing the
+> function call internally to my "align" function to use the fully
+> qualified form Biostrings::AAStringSet also does not get rid of the error.
+> 
+> It is probably also worth noting that Biostrings exports both a *class*
+> called "AAStringSet" and a *function*? called "AAStringSet" (which is
+> used to construct objects of the class).
+> 
+> This code worked in several previous version of R and of BioConductor.
+> Does anyone know why it is failing now? And does anyone have a
+> suggestion for how to fix it other than changing "Imports: Biostrings"
+> to "Depends: Biostrings"?
+> 
+If in a clean R session you run Biostrings::AAStringSet (in order to 
+print the object), do you see a function?  I see
+
+  function (x = character(), start = NA, end = NA, width = NA,
+     use.names = TRUE)
+  XStringSet("AA", x, start = start, end = end, width = width,
+     use.names = use.names)
+  <bytecode: 0x41b9943c8>
+  <environment: namespace:Biostrings>
+
+Do you see the same thing if you add a line
+
+   print(Biostrings::AAStringSet)
+
+to your function to run before it fails?
+
+Duncan Murdoch
+
+
+From m|ch@e|ch|r|co4 @end|ng |rom gm@||@com  Tue Dec  8 23:08:01 2026
+From: m|ch@e|ch|r|co4 @end|ng |rom gm@||@com (Michael Chirico)
+Date: Tue, 8 Dec 2026 14:08:01 -0800
+Subject: [R-pkg-devel] 
+ Imports failing when class and constructor function
+ have the same name
+In-Reply-To: <e9e0ba08-1e09-47cb-96be-a3b9698975b4@gmail.com>
+References: <a43eb824-9db2-4e94-95c3-7c932f77f7cf@gmail.com>
+ <e9e0ba08-1e09-47cb-96be-a3b9698975b4@gmail.com>
+Message-ID: <CAPRVBcy-Ki=LAif7RY9bq3gQTKOx7QgRgQn8xKX7EJpT7D2Fmw@mail.gmail.com>
+
+Could you elaborate on how you're producing the error you're seeing?
+
+I installed but couldn't reproduce it, neither through R CMD check nor
+through a test example:
+
+library(SVAlignR)
+alignCluster(c(s1 = "a-b-c", s2 = "a-c"))
+
+(the only caveat is this was on r-devel 4.7.0, so I couldn't easily install
+the Bioconductor package {msa} without re-installing 100s of packages)
+
+Mike C
+
+On Tue, Dec 8, 2026 at 12:53?PM Duncan Murdoch <murdoch.duncan at gmail.com>
+wrote:
+
+> On 2026-12-08 3:35 p.m., Kevin R. Coombes wrote:
+> > Hello,
+> >
+> > A package that I have had on CRAN for some time has started failing in
+> > the newest version of R (4.6.2) and of BioConductor (3.24).
+> >
+> > The package is called SVAlignR. (Source is available at
+> > gitlab.com/krcoombes/clonefinderpkg, in the subfolder "pkg/SVAlignR").
+> > The package uses a function, "AAStringSet" from the "Biostrings" package
+> > (version 2.82.0).
+> >
+> > My DESCRIPTION file includes the line
+> >      Imports: Biostrings
+> > and my NAMESPACE file includes the line
+> >      importFrom("Biostrings", "AAStringSet")
+> >
+> > However, the following line in the code of one of my internal functions
+> >      sva  <- try(align(enc, mysub, gapO, gapE), silent = TRUE)
+> > fails. It returns a "try-error" with the message
+> >      could not find function "AAStringSet"
+> >
+> > When running the code line-by-line, I get the same error. However, if I
+> > explicitly invoke the instruction
+> >      library(Biostrings)
+> > the error goes away, and the function works as expected. However, it is
+> > also worth noting that when simply calling
+> >      requireNamespace("Biostrings")
+> > without the call to "library", the error persists. Also, changing the
+> > function call internally to my "align" function to use the fully
+> > qualified form Biostrings::AAStringSet also does not get rid of the
+> error.
+> >
+> > It is probably also worth noting that Biostrings exports both a *class*
+> > called "AAStringSet" and a *function*  called "AAStringSet" (which is
+> > used to construct objects of the class).
+> >
+> > This code worked in several previous version of R and of BioConductor.
+> > Does anyone know why it is failing now? And does anyone have a
+> > suggestion for how to fix it other than changing "Imports: Biostrings"
+> > to "Depends: Biostrings"?
+> >
+> If in a clean R session you run Biostrings::AAStringSet (in order to
+> print the object), do you see a function?  I see
+>
+>   function (x = character(), start = NA, end = NA, width = NA,
+>      use.names = TRUE)
+>   XStringSet("AA", x, start = start, end = end, width = width,
+>      use.names = use.names)
+>   <bytecode: 0x41b9943c8>
+>   <environment: namespace:Biostrings>
+>
+> Do you see the same thing if you add a line
+>
+>    print(Biostrings::AAStringSet)
+>
+> to your function to run before it fails?
+>
+> Duncan Murdoch
+>
+> ______________________________________________
+> R-package-devel at r-project.org mailing list
+> https://stat.ethz.ch/mailman/listinfo/r-package-devel
+>
+
+	[[alternative HTML version deleted]]
+
+
+From kev|n@r@coombe@ @end|ng |rom gm@||@com  Tue Dec  8 23:43:49 2026
+From: kev|n@r@coombe@ @end|ng |rom gm@||@com (Kevin R. Coombes)
+Date: Tue, 8 Dec 2026 17:43:49 -0500
+Subject: [R-pkg-devel] 
+ Imports failing when class and constructor function
+ have the same name
+In-Reply-To: <CAPRVBcy-Ki=LAif7RY9bq3gQTKOx7QgRgQn8xKX7EJpT7D2Fmw@mail.gmail.com>
+References: <a43eb824-9db2-4e94-95c3-7c932f77f7cf@gmail.com>
+ <e9e0ba08-1e09-47cb-96be-a3b9698975b4@gmail.com>
+ <CAPRVBcy-Ki=LAif7RY9bq3gQTKOx7QgRgQn8xKX7EJpT7D2Fmw@mail.gmail.com>
+Message-ID: <29f5bf8f-cbe6-4eaa-84e1-b7f55a78bdc8@gmail.com>
+
+The error occurs in the example section of the man page for 
+"alignClusters" and "AlignedClusterClass".
+
+On 12/8/2026 5:08 PM, Michael Chirico wrote:
+> Could you elaborate on how you're producing the error you're seeing?
+>
+> I installed but couldn't reproduce it, neither through R CMD check nor 
+> through a test example:
+>
+> library(SVAlignR)
+> alignCluster(c(s1 = "a-b-c", s2 = "a-c"))
+>
+> (the only caveat is this was on r-devel 4.7.0, so I couldn't easily 
+> install the Bioconductor package {msa} without re-installing 100s of 
+> packages)
+>
+> Mike C
+>
+> On Tue, Dec 8, 2026 at 12:53?PM Duncan Murdoch 
+> <murdoch.duncan at gmail.com> wrote:
+>
+>     On 2026-12-08 3:35 p.m., Kevin R. Coombes wrote:
+>     > Hello,
+>     >
+>     > A package that I have had on CRAN for some time has started
+>     failing in
+>     > the newest version of R (4.6.2) and of BioConductor (3.24).
+>     >
+>     > The package is called SVAlignR. (Source is available at
+>     > gitlab.com/krcoombes/clonefinderpkg
+>     <http://gitlab.com/krcoombes/clonefinderpkg>, in the subfolder
+>     "pkg/SVAlignR").
+>     > The package uses a function, "AAStringSet" from the "Biostrings"
+>     package
+>     > (version 2.82.0).
+>     >
+>     > My DESCRIPTION file includes the line
+>     >? ?? ?Imports: Biostrings
+>     > and my NAMESPACE file includes the line
+>     >? ?? ?importFrom("Biostrings", "AAStringSet")
+>     >
+>     > However, the following line in the code of one of my internal
+>     functions
+>     >? ?? ?sva? <- try(align(enc, mysub, gapO, gapE), silent = TRUE)
+>     > fails. It returns a "try-error" with the message
+>     >? ?? ?could not find function "AAStringSet"
+>     >
+>     > When running the code line-by-line, I get the same error.
+>     However, if I
+>     > explicitly invoke the instruction
+>     >? ?? ?library(Biostrings)
+>     > the error goes away, and the function works as expected.
+>     However, it is
+>     > also worth noting that when simply calling
+>     >? ?? ?requireNamespace("Biostrings")
+>     > without the call to "library", the error persists. Also,
+>     changing the
+>     > function call internally to my "align" function to use the fully
+>     > qualified form Biostrings::AAStringSet also does not get rid of
+>     the error.
+>     >
+>     > It is probably also worth noting that Biostrings exports both a
+>     *class*
+>     > called "AAStringSet" and a *function*? called "AAStringSet"
+>     (which is
+>     > used to construct objects of the class).
+>     >
+>     > This code worked in several previous version of R and of
+>     BioConductor.
+>     > Does anyone know why it is failing now? And does anyone have a
+>     > suggestion for how to fix it other than changing "Imports:
+>     Biostrings"
+>     > to "Depends: Biostrings"?
+>     >
+>     If in a clean R session you run Biostrings::AAStringSet (in order to
+>     print the object), do you see a function?? I see
+>
+>     ? function (x = character(), start = NA, end = NA, width = NA,
+>     ? ? ?use.names = TRUE)
+>     ? XStringSet("AA", x, start = start, end = end, width = width,
+>     ? ? ?use.names = use.names)
+>     ? <bytecode: 0x41b9943c8>
+>     ? <environment: namespace:Biostrings>
+>
+>     Do you see the same thing if you add a line
+>
+>     ? ?print(Biostrings::AAStringSet)
+>
+>     to your function to run before it fails?
+>
+>     Duncan Murdoch
+>
+>     ______________________________________________
+>     R-package-devel at r-project.org mailing list
+>     https://stat.ethz.ch/mailman/listinfo/r-package-devel
+>
+
+	[[alternative HTML version deleted]]
+
+
+From kev|n@r@coombe@ @end|ng |rom gm@||@com  Wed Dec  9 02:01:16 2026
+From: kev|n@r@coombe@ @end|ng |rom gm@||@com (Kevin R. Coombes)
+Date: Tue, 8 Dec 2026 20:01:16 -0500
+Subject: [R-pkg-devel] 
+ Imports failing when class and constructor function
+ have the same name
+In-Reply-To: <e9e0ba08-1e09-47cb-96be-a3b9698975b4@gmail.com>
+References: <a43eb824-9db2-4e94-95c3-7c932f77f7cf@gmail.com>
+ <e9e0ba08-1e09-47cb-96be-a3b9698975b4@gmail.com>
+Message-ID: <3865de79-e713-4734-9506-03ba4755f2da@gmail.com>
+
+When I print Biostrings:AAStringSet in a fresh R session, I see the same 
+function that you see.
+When I put the print statement at the start of the function, I see the 
+same thing. But I still get
+ ?the annoying error that says "Could not find function "AAStringSet"". 
+This happens
+ ?regardless of whether I write the call just as "AAStringSet" or as the 
+fully qualified
+"Biostrings::AAStringSet".
+
+Here's what's even more annoying. the current version of my 
+"alignCluster" function contains
+this fragment of code:
+
+ ? sva? <- try(align(enc, mysub, gapO, gapE), silent = TRUE) # align 
+using ClustalW
+ ? if (inherits(sva, "try-error")) {
+ ? ? warning(attr(sva, "condition")$message, "\n")
+ ? ? return(NULL)
+ ? }
+
+The function it calls ('align") now contains the following fragment:
+
+ ? AAfun <- Biostrings::AAStringSet
+ ? cat("Using:", class(AAfun), "\n\t", file = stderr())
+ ? str(AAfun)
+ ? babel <- AAfun(tempaa) # pretend we have proteins
+ ? cat("babel is an", class(babel), "\n", file = stderr())
+
+Here is the output when I try to run the example from the "alignCluster" 
+man page:
+
+ > ab <- alignCluster(seqs, mysub)
+Using: function
+ ? ? function (x = character(), start = NA, end = NA, width = NA, 
+use.names = TRUE)
+babel is an AAStringSet
+
+But I still get a try-error after that.
+
+*AAARRRGGHHH!!*
+I think this means that the error is really with one of the later lines 
+of code, which
+at the moment only works if Biostrings is loaded with an explicit call 
+to library
+(or using Depends instead of Imports). Taking out the "try" that had 
+been wrapped
+around the call in my own code forever, it turns out that the offensive 
+line (from a traceback)
+looks like
+*do.call(paste0(type, "StringSet"), list(chrs))
+*inside the multiple sequence alignment function, msa::msa. (That paste0 
+command
+creates the name AAStringSet, since type = "AA".)
+
+So, I downloaded the source files for "msa" and looked at its NAMESPACE 
+file. Which contains the line
+ ? ? importFrom(Biostrings, BStringSet, writeXStringSet)
+and says nothing about AAStringSet. So, the real problem is with msa, 
+and I don't have any idea how
+to fix my package without getting the msa authors to fix theirs.
+
+But thanks for the suggestion, Duncan, since it let me convince myself 
+that my code wasn't at fault.
+
+Best,
+ ? ? Kevin
+
+On 12/8/2026 3:52 PM, Duncan Murdoch wrote:
+> On 2026-12-08 3:35 p.m., Kevin R. Coombes wrote:
+>> Hello,
+>>
+>> A package that I have had on CRAN for some time has started failing in
+>> the newest version of R (4.6.2) and of BioConductor (3.24).
+>>
+>> The package is called SVAlignR. (Source is available at
+>> gitlab.com/krcoombes/clonefinderpkg, in the subfolder "pkg/SVAlignR").
+>> The package uses a function, "AAStringSet" from the "Biostrings" package
+>> (version 2.82.0).
+>>
+>> My DESCRIPTION file includes the line
+>> ? ? ?Imports: Biostrings
+>> and my NAMESPACE file includes the line
+>> ? ? ?importFrom("Biostrings", "AAStringSet")
+>>
+>> However, the following line in the code of one of my internal functions
+>> ? ? ?sva? <- try(align(enc, mysub, gapO, gapE), silent = TRUE)
+>> fails. It returns a "try-error" with the message
+>> ? ? ?could not find function "AAStringSet"
+>>
+>> When running the code line-by-line, I get the same error. However, if I
+>> explicitly invoke the instruction
+>> ? ? ?library(Biostrings)
+>> the error goes away, and the function works as expected. However, it is
+>> also worth noting that when simply calling
+>> ? ? ?requireNamespace("Biostrings")
+>> without the call to "library", the error persists. Also, changing the
+>> function call internally to my "align" function to use the fully
+>> qualified form Biostrings::AAStringSet also does not get rid of the 
+>> error.
+>>
+>> It is probably also worth noting that Biostrings exports both a *class*
+>> called "AAStringSet" and a *function*? called "AAStringSet" (which is
+>> used to construct objects of the class).
+>>
+>> This code worked in several previous version of R and of BioConductor.
+>> Does anyone know why it is failing now? And does anyone have a
+>> suggestion for how to fix it other than changing "Imports: Biostrings"
+>> to "Depends: Biostrings"?
+>>
+> If in a clean R session you run Biostrings::AAStringSet (in order to 
+> print the object), do you see a function?? I see
+>
+> ?function (x = character(), start = NA, end = NA, width = NA,
+> ??? use.names = TRUE)
+> ?XStringSet("AA", x, start = start, end = end, width = width,
+> ??? use.names = use.names)
+> ?<bytecode: 0x41b9943c8>
+> ?<environment: namespace:Biostrings>
+>
+> Do you see the same thing if you add a line
+>
+> ? print(Biostrings::AAStringSet)
+>
+> to your function to run before it fails?
+>
+> Duncan Murdoch
+
+	[[alternative HTML version deleted]]
+
+
+From murdoch@dunc@n @end|ng |rom gm@||@com  Wed Dec  9 10:35:03 2026
+From: murdoch@dunc@n @end|ng |rom gm@||@com (Duncan Murdoch)
+Date: Wed, 9 Dec 2026 04:35:03 -0500
+Subject: [R-pkg-devel] 
+ Imports failing when class and constructor function
+ have the same name
+In-Reply-To: <3865de79-e713-4734-9506-03ba4755f2da@gmail.com>
+References: <a43eb824-9db2-4e94-95c3-7c932f77f7cf@gmail.com>
+ <e9e0ba08-1e09-47cb-96be-a3b9698975b4@gmail.com>
+ <3865de79-e713-4734-9506-03ba4755f2da@gmail.com>
+Message-ID: <0f95005e-8935-4f92-8d56-0251d95aeabd@gmail.com>
+
+The next thing I'd try is to use
+
+   options(error = recover)
+
+When the error occurs, this causes R to drop into the browser.  You'll 
+be offered a selection of active contexts where you can view variables. 
+I'd try printing AAStringSet from those, and see if somehow the regular 
+one has been replaced.
+
+If it looks okay, try executing (in the right context) exactly the line 
+that triggers the error and see if you still get it.
+
+At this point, my guesses about the cause are:
+
+  - Some low level code is writing out of bounds, and messing up R 
+internals.  I think this isn't in your package, because I don't see low 
+level code there.
+
+  - R 4.6.2 has a new bug.  Or maybe the bug has always been there, but 
+it was hidden until R 4.6.2.
+
+  - Some function is doing tricky things with environments that mess up 
+the environment at the time the call occurs.  (This seems unlikely, 
+since Biostrings::AAStringSet has the same problem.)
+
+Duncan Murdoch
+
+
+On 2026-12-08 8:01 p.m., Kevin R. Coombes wrote:
+> When I print Biostrings:AAStringSet in a fresh R session, I see the same 
+> function that you see.
+> When I put the print statement at the start of the function, I see the 
+> same thing. But I still get
+>  ?the annoying error that says "Could not find function "AAStringSet"". 
+> This happens
+>  ?regardless of whether I write the call just as "AAStringSet" or as the 
+> fully qualified
+> "Biostrings::AAStringSet".
+> 
+> Here's what's even more annoying. the current version of my 
+> "alignCluster" function contains
+> this fragment of code:
+> 
+>  ? sva? <- try(align(enc, mysub, gapO, gapE), silent = TRUE) # align 
+> using ClustalW
+>  ? if (inherits(sva, "try-error")) {
+>  ? ? warning(attr(sva, "condition")$message, "\n")
+>  ? ? return(NULL)
+>  ? }
+> 
+> The function it calls ('align") now contains the following fragment:
+> 
+>  ? AAfun <- Biostrings::AAStringSet
+>  ? cat("Using:", class(AAfun), "\n\t", file = stderr())
+>  ? str(AAfun)
+>  ? babel <- AAfun(tempaa) # pretend we have proteins
+>  ? cat("babel is an", class(babel), "\n", file = stderr())
+> 
+> Here is the output when I try to run the example from the "alignCluster" 
+> man page:
+> 
+>  > ab <- alignCluster(seqs, mysub)
+> Using: function
+>  ? ? function (x = character(), start = NA, end = NA, width = NA, 
+> use.names = TRUE)
+> babel is an AAStringSet
+> 
+> But I still get a try-error after that.
+> 
+> *AAARRRGGHHH!!*
+> I think this means that the error is really with one of the later lines 
+> of code, which
+> at the moment only works if Biostrings is loaded with an explicit call 
+> to library
+> (or using Depends instead of Imports). Taking out the "try" that had 
+> been wrapped
+> around the call in my own code forever, it turns out that the offensive 
+> line (from a traceback)
+> looks like
+> *do.call(paste0(type, "StringSet"), list(chrs))
+> *inside the multiple sequence alignment function, msa::msa. (That paste0 
+> command
+> creates the name AAStringSet, since type = "AA".)
+> 
+> So, I downloaded the source files for "msa" and looked at its NAMESPACE 
+> file. Which contains the line
+>  ? ? importFrom(Biostrings, BStringSet, writeXStringSet)
+> and says nothing about AAStringSet. So, the real problem is with msa, 
+> and I don't have any idea how
+> to fix my package without getting the msa authors to fix theirs.
+> 
+> But thanks for the suggestion, Duncan, since it let me convince myself 
+> that my code wasn't at fault.
+> 
+> Best,
+>  ? ? Kevin
+> 
+> On 12/8/2026 3:52 PM, Duncan Murdoch wrote:
+>> On 2026-12-08 3:35 p.m., Kevin R. Coombes wrote:
+>>> Hello,
+>>>
+>>> A package that I have had on CRAN for some time has started failing in
+>>> the newest version of R (4.6.2) and of BioConductor (3.24).
+>>>
+>>> The package is called SVAlignR. (Source is available at
+>>> gitlab.com/krcoombes/clonefinderpkg, in the subfolder "pkg/SVAlignR").
+>>> The package uses a function, "AAStringSet" from the "Biostrings" package
+>>> (version 2.82.0).
+>>>
+>>> My DESCRIPTION file includes the line
+>>> ? ? ?Imports: Biostrings
+>>> and my NAMESPACE file includes the line
+>>> ? ? ?importFrom("Biostrings", "AAStringSet")
+>>>
+>>> However, the following line in the code of one of my internal functions
+>>> ? ? ?sva? <- try(align(enc, mysub, gapO, gapE), silent = TRUE)
+>>> fails. It returns a "try-error" with the message
+>>> ? ? ?could not find function "AAStringSet"
+>>>
+>>> When running the code line-by-line, I get the same error. However, if I
+>>> explicitly invoke the instruction
+>>> ? ? ?library(Biostrings)
+>>> the error goes away, and the function works as expected. However, it is
+>>> also worth noting that when simply calling
+>>> ? ? ?requireNamespace("Biostrings")
+>>> without the call to "library", the error persists. Also, changing the
+>>> function call internally to my "align" function to use the fully
+>>> qualified form Biostrings::AAStringSet also does not get rid of the 
+>>> error.
+>>>
+>>> It is probably also worth noting that Biostrings exports both a *class*
+>>> called "AAStringSet" and a *function*? called "AAStringSet" (which is
+>>> used to construct objects of the class).
+>>>
+>>> This code worked in several previous version of R and of BioConductor.
+>>> Does anyone know why it is failing now? And does anyone have a
+>>> suggestion for how to fix it other than changing "Imports: Biostrings"
+>>> to "Depends: Biostrings"?
+>>>
+>> If in a clean R session you run Biostrings::AAStringSet (in order to 
+>> print the object), do you see a function?? I see
+>>
+>> ?function (x = character(), start = NA, end = NA, width = NA,
+>> ??? use.names = TRUE)
+>> ?XStringSet("AA", x, start = start, end = end, width = width,
+>> ??? use.names = use.names)
+>> ?<bytecode: 0x41b9943c8>
+>> ?<environment: namespace:Biostrings>
+>>
+>> Do you see the same thing if you add a line
+>>
+>> ? print(Biostrings::AAStringSet)
+>>
+>> to your function to run before it fails?
+>>
+>> Duncan Murdoch
+>
+
+
+From kev|n@r@coombe@ @end|ng |rom gm@||@com  Wed Dec  9 11:19:42 2026
+From: kev|n@r@coombe@ @end|ng |rom gm@||@com (Kevin R. Coombes)
+Date: Wed, 9 Dec 2026 05:19:42 -0500
+Subject: [R-pkg-devel] NAMESPACEs and working around forced "inheritance" of
+ Depends
+Message-ID: <faba12b0-1fe5-44f5-b01a-40305dd624d1@gmail.com>
+
+Hello,
+
+In a previous (related) post, I described an error in my SVAlignR 
+package that was discovered when? moving to R 4.6.2 and BioConductor 
+3.24. Following a helpful suggestion from Duncan Murdoch, I eventually 
+figured out that the problem was as follows:
+
+One of my functions called msa::msa, which caused it in turn to try to 
+call Biostrings::AAStringSet. However, the DESCRIPTION file for msa uses
+ ? ? Depends: Biostrings
+and its NAMESPACE file says:
+|importFrom(Biostrings, BStringSet, writeXStringSet)|
+
+Asa result, if I simply Import msa into my package, this call fails. But 
+I really didn't want to use Depends for either msa or Biostrings, since 
+they both pull lots of other things into the global namespace, and end 
+up masking many base commands.
+
+In case anyone else runs into a similar problem, I am writing this note 
+to explain how to work around it. My code now defines
+ ? ? AAStringSet <- Biostrings::AAStringSet
+and exports this symbol in my NAMESPACE file. Thus, msa can find what it 
+needs, and I only add one symbol to the user's namespace instead of 
+hundreds.
+
+Best,
+ ? ? Kevin
+	[[alternative HTML version deleted]]
+
+
+From @eb@meyer @end|ng |rom |@u@de  Wed Dec  9 14:31:44 2026
+From: @eb@meyer @end|ng |rom |@u@de (Sebastian Meyer)
+Date: Wed, 9 Dec 2026 14:31:44 +0100
+Subject: [R-pkg-devel] 
+ NAMESPACEs and working around forced "inheritance" of Depends
+In-Reply-To: <faba12b0-1fe5-44f5-b01a-40305dd624d1@gmail.com>
+References: <faba12b0-1fe5-44f5-b01a-40305dd624d1@gmail.com>
+Message-ID: <7adc4701-1f69-4b25-b4c3-38055ee71697@fau.de>
+
+Am 09.12.26 um 11:19 schrieb Kevin R. Coombes:
+> In a previous (related) post, I described an error in my SVAlignR
+> package that was discovered when? moving to R 4.6.2 and BioConductor
+> 3.24. 
+
+I don't think this is related to changes in R, but rather to changes in 
+dependencies from Bioconductor. FWIW, I get the same error with R 4.5.3 
+if I install the dependencies under R_BIOC_VERSION="3.24".
+
+> One of my functions called msa::msa, which caused it in turn to try to
+> call Biostrings::AAStringSet. However, the DESCRIPTION file for msa uses
+>   ? ? Depends: Biostrings
+> and its NAMESPACE file says:
+> |importFrom(Biostrings, BStringSet, writeXStringSet)|
+
+Indeed, msa 1.45.1 changed its NAMESPACE in this regard:
+
+-import(Biostrings)
++importFrom(Biostrings, BStringSet, writeXStringSet)
+
+It seems they simply forgot to declare the other *StringSet functions 
+they need. In particular, msa:::convertAlnRows() uses
+
+     do.call(paste0(type, "StringSet"), list(chrs))
+
+which hides 'AAStringSet' et al. from the static code checks, so waited 
+for a scenario like yours to be noticed.
+
+> In case anyone else runs into a similar problem, I am writing this note 
+> to explain how to work around it.
+I think you should also try `bug.report(package="msa")`. :)
+
+	Sebastian Meyer
+
+
+From m|ch@e|ch|r|co4 @end|ng |rom gm@||@com  Wed Dec  9 19:04:56 2026
+From: m|ch@e|ch|r|co4 @end|ng |rom gm@||@com (Michael Chirico)
+Date: Wed, 9 Dec 2026 10:04:56 -0800
+Subject: [R-pkg-devel] 
+ Imports failing when class and constructor function
+ have the same name
+In-Reply-To: <0f95005e-8935-4f92-8d56-0251d95aeabd@gmail.com>
+References: <a43eb824-9db2-4e94-95c3-7c932f77f7cf@gmail.com>
+ <e9e0ba08-1e09-47cb-96be-a3b9698975b4@gmail.com>
+ <3865de79-e713-4734-9506-03ba4755f2da@gmail.com>
+ <0f95005e-8935-4f92-8d56-0251d95aeabd@gmail.com>
+Message-ID: <CAPRVBcyLF=T5xGryCeyZev1TccNrC7vRQLoVT6sKBzninv+_zA@mail.gmail.com>
+
+> (the only caveat is this was on r-devel 4.7.0, so I couldn't easily
+install the Bioconductor package {msa} without re-installing 100s of
+packages)
+
+Well, that turned out to be crucial, AIUI the root cause of the issue is in
+fact in {msa} :)
+
+I filed https://github.com/UBod/msa/issues/46 and
+https://github.com/UBod/msa/pull/47, you might try installing from the PR
+and re-testing (I couldn't confirm 100% myself as I was still unable to run
+the example)
+
+Mike C
+
+On Wed, Dec 9, 2026 at 1:35?AM Duncan Murdoch <murdoch.duncan at gmail.com>
+wrote:
+
+> The next thing I'd try is to use
+>
+>    options(error = recover)
+>
+> When the error occurs, this causes R to drop into the browser.  You'll
+> be offered a selection of active contexts where you can view variables.
+> I'd try printing AAStringSet from those, and see if somehow the regular
+> one has been replaced.
+>
+> If it looks okay, try executing (in the right context) exactly the line
+> that triggers the error and see if you still get it.
+>
+> At this point, my guesses about the cause are:
+>
+>   - Some low level code is writing out of bounds, and messing up R
+> internals.  I think this isn't in your package, because I don't see low
+> level code there.
+>
+>   - R 4.6.2 has a new bug.  Or maybe the bug has always been there, but
+> it was hidden until R 4.6.2.
+>
+>   - Some function is doing tricky things with environments that mess up
+> the environment at the time the call occurs.  (This seems unlikely,
+> since Biostrings::AAStringSet has the same problem.)
+>
+> Duncan Murdoch
+>
+>
+> On 2026-12-08 8:01 p.m., Kevin R. Coombes wrote:
+> > When I print Biostrings:AAStringSet in a fresh R session, I see the same
+> > function that you see.
+> > When I put the print statement at the start of the function, I see the
+> > same thing. But I still get
+> >   the annoying error that says "Could not find function "AAStringSet"".
+> > This happens
+> >   regardless of whether I write the call just as "AAStringSet" or as the
+> > fully qualified
+> > "Biostrings::AAStringSet".
+> >
+> > Here's what's even more annoying. the current version of my
+> > "alignCluster" function contains
+> > this fragment of code:
+> >
+> >    sva  <- try(align(enc, mysub, gapO, gapE), silent = TRUE) # align
+> > using ClustalW
+> >    if (inherits(sva, "try-error")) {
+> >      warning(attr(sva, "condition")$message, "\n")
+> >      return(NULL)
+> >    }
+> >
+> > The function it calls ('align") now contains the following fragment:
+> >
+> >    AAfun <- Biostrings::AAStringSet
+> >    cat("Using:", class(AAfun), "\n\t", file = stderr())
+> >    str(AAfun)
+> >    babel <- AAfun(tempaa) # pretend we have proteins
+> >    cat("babel is an", class(babel), "\n", file = stderr())
+> >
+> > Here is the output when I try to run the example from the "alignCluster"
+> > man page:
+> >
+> >  > ab <- alignCluster(seqs, mysub)
+> > Using: function
+> >      function (x = character(), start = NA, end = NA, width = NA,
+> > use.names = TRUE)
+> > babel is an AAStringSet
+> >
+> > But I still get a try-error after that.
+> >
+> > *AAARRRGGHHH!!*
+> > I think this means that the error is really with one of the later lines
+> > of code, which
+> > at the moment only works if Biostrings is loaded with an explicit call
+> > to library
+> > (or using Depends instead of Imports). Taking out the "try" that had
+> > been wrapped
+> > around the call in my own code forever, it turns out that the offensive
+> > line (from a traceback)
+> > looks like
+> > *do.call(paste0(type, "StringSet"), list(chrs))
+> > *inside the multiple sequence alignment function, msa::msa. (That paste0
+> > command
+> > creates the name AAStringSet, since type = "AA".)
+> >
+> > So, I downloaded the source files for "msa" and looked at its NAMESPACE
+> > file. Which contains the line
+> >      importFrom(Biostrings, BStringSet, writeXStringSet)
+> > and says nothing about AAStringSet. So, the real problem is with msa,
+> > and I don't have any idea how
+> > to fix my package without getting the msa authors to fix theirs.
+> >
+> > But thanks for the suggestion, Duncan, since it let me convince myself
+> > that my code wasn't at fault.
+> >
+> > Best,
+> >      Kevin
+> >
+> > On 12/8/2026 3:52 PM, Duncan Murdoch wrote:
+> >> On 2026-12-08 3:35 p.m., Kevin R. Coombes wrote:
+> >>> Hello,
+> >>>
+> >>> A package that I have had on CRAN for some time has started failing in
+> >>> the newest version of R (4.6.2) and of BioConductor (3.24).
+> >>>
+> >>> The package is called SVAlignR. (Source is available at
+> >>> gitlab.com/krcoombes/clonefinderpkg, in the subfolder "pkg/SVAlignR").
+> >>> The package uses a function, "AAStringSet" from the "Biostrings"
+> package
+> >>> (version 2.82.0).
+> >>>
+> >>> My DESCRIPTION file includes the line
+> >>>      Imports: Biostrings
+> >>> and my NAMESPACE file includes the line
+> >>>      importFrom("Biostrings", "AAStringSet")
+> >>>
+> >>> However, the following line in the code of one of my internal functions
+> >>>      sva  <- try(align(enc, mysub, gapO, gapE), silent = TRUE)
+> >>> fails. It returns a "try-error" with the message
+> >>>      could not find function "AAStringSet"
+> >>>
+> >>> When running the code line-by-line, I get the same error. However, if I
+> >>> explicitly invoke the instruction
+> >>>      library(Biostrings)
+> >>> the error goes away, and the function works as expected. However, it is
+> >>> also worth noting that when simply calling
+> >>>      requireNamespace("Biostrings")
+> >>> without the call to "library", the error persists. Also, changing the
+> >>> function call internally to my "align" function to use the fully
+> >>> qualified form Biostrings::AAStringSet also does not get rid of the
+> >>> error.
+> >>>
+> >>> It is probably also worth noting that Biostrings exports both a *class*
+> >>> called "AAStringSet" and a *function*  called "AAStringSet" (which is
+> >>> used to construct objects of the class).
+> >>>
+> >>> This code worked in several previous version of R and of BioConductor.
+> >>> Does anyone know why it is failing now? And does anyone have a
+> >>> suggestion for how to fix it other than changing "Imports: Biostrings"
+> >>> to "Depends: Biostrings"?
+> >>>
+> >> If in a clean R session you run Biostrings::AAStringSet (in order to
+> >> print the object), do you see a function?  I see
+> >>
+> >>  function (x = character(), start = NA, end = NA, width = NA,
+> >>     use.names = TRUE)
+> >>  XStringSet("AA", x, start = start, end = end, width = width,
+> >>     use.names = use.names)
+> >>  <bytecode: 0x41b9943c8>
+> >>  <environment: namespace:Biostrings>
+> >>
+> >> Do you see the same thing if you add a line
+> >>
+> >>   print(Biostrings::AAStringSet)
+> >>
+> >> to your function to run before it fails?
+> >>
+> >> Duncan Murdoch
+> >
+>
+> ______________________________________________
+> R-package-devel at r-project.org mailing list
+> https://stat.ethz.ch/mailman/listinfo/r-package-devel
+>
+
+	[[alternative HTML version deleted]]
+
+
+From m@||||@t@+r @end|ng |rom m@||box@org  Mon Dec 14 09:18:42 2026
+From: m@||||@t@+r @end|ng |rom m@||box@org (=?utf-8?Q?Stefan_M=C3=B6ding?=)
+Date: Mon, 14 Dec 2026 09:18:42 +0100
+Subject: [R-pkg-devel] Failing CRAN incoming check caused by missing LaTeX
+ package
+Message-ID: <m2se002s2l.fsf@athena.moeding.net>
+
+Hi,
+
+I?m trying to resubmit a package on CRAN.  The package needed a small
+fix due to S4 changes coming with the next release.  I?m running tests
+on Github using R-devel, so I?m pretty confident the package is good.
+
+The incoming checks for Windows and Debian return status OK:
+https://win-builder.r-project.org/incoming_pretest/usl_3.1.1_20261212_085522/Windows/00check.log
+https://win-builder.r-project.org/incoming_pretest/usl_3.1.1_20261212_085522/Debian/00check.log
+
+But there is another incoming check that fails:
+https://win-builder.r-project.org/incoming_pretest/usl_3.1.1_20261212_085522/specialChecks/macdev/package/00check.log
+
+The failure happens during a rebuild of the package vignette and it is
+caused by a LaTeX package that seems to be missing on the test machine
+(aarch64-apple-darwin23 using R-devel).
+
+The vignette has been like this for years and it builds without problems
+on the other machines running incoming checks (see above logs).  It
+seems that the setup on the Mac is different from the other machines.
+
+Is this intentional?  Can I somehow define the list of packages needed
+for the vignette or is this a planned transition to support only
+a defined subset of LaTeX packages?
+
+Regards,
+
+-- 
+Stefan
+
+

@@ -1,0 +1,326 @@
+From |m@d@ @end|ng |rom um|t@ro  Tue Dec  1 20:33:29 2026
+From: |m@d@ @end|ng |rom um|t@ro (Leonard Mada)
+Date: Tue, 1 Dec 2026 21:33:29 +0200
+Subject: [R] Regression on Circle/Sphere: Correlation Coefficient?
+In-Reply-To: <CAP01uRmSxp43+q0r+vsjm7Q0Gs2c4PPN4QSVvF_gsJvc5_+rMg@mail.gmail.com>
+References: <734a69ed-8baf-4ec1-817c-0ea66b4f5974@umft.ro>
+ <CAP01uRkd2VULEgxOxQjeaMwV8nPNO47opjkVKwJwese6mkUYug@mail.gmail.com>
+ <CAP01uRmSxp43+q0r+vsjm7Q0Gs2c4PPN4QSVvF_gsJvc5_+rMg@mail.gmail.com>
+Message-ID: <b6176194-bd4b-4a73-966b-88365e63b6b6@umft.ro>
+
+Dear Gabor,
+
+Thank you very much for your suggestions. I have started to look into 
+the code. I am also looking closer to the KPC package. At least this 
+approach yields rapidly some results.
+
+My initial thoughts went towards a more traditional approach. As it is 
+possible to exactly solve the least-squares optimization, I hoped to get 
+a more traditional measure. However, I did not see how to build a 
+negative correlation; and in the meantime, it occurs to me that a 
+"measure" close to 0 is also impossible with a finite number of points. 
+Which makes a traditional measure difficult to construct - whatever that 
+measure is. To get a very low value for this "measure", one needs a very 
+non-random set of points. But I did not invest much time into 
+understanding this behaviour.
+
+Sincerely,
+
+Leonard
+
+
+On 11/26/2026 4:04 AM, Gabor Grothendieck wrote:
+> I forgot that the statistic is between 0 and 1 so cannot straddle 0 but we can
+> use boot to calculate a p value from the permutation distribution so the
+> interpretation is as with any p value.
+>
+> Below the p value is 3% so we can reject independence of X and Y at that
+> level.
+>
+>    library(KPC)
+>    library(kernlab)
+>    library(boot)
+>
+>    eps_val <- 0.001
+>
+>    kpc_stat <- function(data, indices) {
+>      X <- data[indices, 1:2]
+>      Y <- data[, 3:4]
+>      KPCRKHS(Y = Y, X = NULL, Z = X, eps = eps_val, appro = FALSE)
+> }
+>
+>    set.seed(123)
+>    dat <- cbind(X, Y)
+>    boot_obj <- boot(
+>      data = dat,
+>      statistic = kpc_stat,
+>      R = 999,
+>      sim = "permutation"
+>    )
+>
+>    p.val <- (sum(boot_obj$t >= boot_obj$t0) + 1) / (nrow(X) + 1)
+>    p.val
+>    ## [1] 0.03225806
+>
+> On Wed, Nov 25, 2026 at 4:38?PM Gabor Grothendieck
+> <ggrothendieck at gmail.com> wrote:
+>> If I understand correctly you are not really looking for a correlation
+>> coefficient but rather a measure of the dependence
+>> of (xPred, yPred)  on (x, y).  In that case you want a number between
+>> 0 and 1 and the KPC package can provide such a measure
+>> between points on a manifold S in R^n.  The interesting thing about it
+>> is that you don't have to specify S.
+>>
+>> Using your data:
+>>
+>>    library(KPC)
+>>    library(kernlab)
+>>
+>>    X <- cbind(x, y)
+>>    Y <- cbind(xPred, yPred)
+>>
+>>    ky <- rbfdot(1 / (2 * median(dist(Y))^2))
+>>    kz <- rbfdot(1 / (2 * median(dist(X))^2))
+>>
+>>    KPCRKHS(
+>>        Y = Y,
+>>        X = NULL,
+>>        Z = X,
+>>        ky = ky,
+>>        kxz = kz
+>>    )
+>>    ## [1] 0.9758999
+>>
+>> The package also has another estimator:
+>>
+>>    KMAc(
+>>        Y = Y,
+>>        X = Z,
+>>        k = ky,
+>>        Knn = 1
+>>    )
+>>    ## [1] 0.9900212
+>>
+>> On Tue, Nov 24, 2026 at 6:00?PM Leonard Mada <lmada at umft.ro> wrote:
+>>> Dear R Users,
+>>>
+>>> I stumbled upon an interesting question. I fitted a set of points to a
+>>> circle or to a circle segment (or sphere cap) and I wondered if there is
+>>> something equivalent to a correlation coefficient?
+>>>
+>>> I have a dilemma in constructing such a coefficient. A value of 0 means
+>>> no correlation and a value of 1 means perfect correlation. But I do not
+>>> know if a value of -1 is meaningful or how to interpret it.
+>>>
+>>> The example below illustrates the method:
+>>>
+>>> # Regression on Circle (2D)
+>>> lm.circle = function(x, y) {
+>>>       xm = mean(x); ym = mean(y);
+>>>       dx = x - xm; dy = y - ym;
+>>>       n  = length(x);
+>>>       S2 = x^2 + y^2;
+>>>       Sdx = sum(S2*dx);
+>>>       Sdy = sum(S2*dy);
+>>>       #
+>>>       divx = 2*(sum(x*dx) * sum(dy*y) - sum(x*dy) * sum(dx*y));
+>>>       x0 = (Sdx * sum(dy*y) - Sdy * sum(dx*y)) / divx;
+>>>       #
+>>>       y0 = - (Sdx * sum(dy*x) - Sdy * sum(dx*x)) / divx;
+>>>       # Radius:
+>>>       r = sum((x-x0)^2, (y-y0)^2);
+>>>       r = sqrt(r/n);
+>>>       #
+>>>       fit = list(C = c(x0, y0), R = r);
+>>>       return(fit);
+>>> }
+>>>
+>>> ### Plot Circle:
+>>> lines.circle = function(r, centre = c(0,0), ..., n = 33) {
+>>>       phi = seq(0, 2*pi, length.out = n);
+>>>       phi[n] = phi[1];
+>>>       x = r*sin(phi) + centre[1];
+>>>       y = r*cos(phi) + centre[2];
+>>>       lines(x, y, ...);
+>>>       invisible(cbind(x,y));
+>>> }
+>>> ### Example:
+>>> n = 30;
+>>> r = 10;
+>>> x0 = 5; y0 = 2; # Center
+>>> # Random data:
+>>> phi = (2*pi)*runif(n, 0, 3/5);
+>>> dri =  runif(n, -1,1) / 10 * r;
+>>> x = x0 + (r+dri) * sin(phi);
+>>> y = y0 + (r+dri) * cos(phi);
+>>>
+>>> # Fit
+>>> fit = lm.circle(x, y);
+>>> Cxy = fit$C;
+>>> phi.fit = atan2(x - Cxy[1], y - Cxy[2]);
+>>> # Predicted:
+>>> xPred = fit$R * sin(phi.fit) + Cxy[1];
+>>> yPred = fit$R * cos(phi.fit) + Cxy[2];
+>>>
+>>> # Plot:
+>>> plot(x, y, xlim = range(x) + c(-1,1), ylim=range(y) + c(-1,1), asp=1)
+>>> lines.circle(fit$R, fit$C, col = "#C28092D2")
+>>> points(xPred, yPred, col = "red")
+>>>
+>>>
+>>> The code to fit a 3D sphere (which is generalizable) is on GitHub:
+>>> https://github.com/discoleo/R/blob/master/Stat/Regression.Circle.R
+>>>
+>>> Various packages deal with cyclic data, but focus on testing uniformity
+>>> or performing regression once the angles are known (e.g. circular,
+>>> circularKDE, circda). I am unaware of any packages fitting spatial data
+>>> to a circle/sphere.
+>>> My primary interest was in a slightly different direction (fitting some
+>>> curved axis or cutting planes to 3D protein structures); but the
+>>> question above was interesting in itself.
+>>>
+>>> Many thanks in advance for any hints.
+>>>
+>>> Sincerely,
+>>>
+>>> Leonard
+>>>
+>>> ______________________________________________
+>>> R-help at r-project.org mailing list -- To UNSUBSCRIBE and more, see
+>>> https://stat.ethz.ch/mailman/listinfo/r-help
+>>> PLEASE do read the posting guide https://www.R-project.org/posting-guide.html
+>>> and provide commented, minimal, self-contained, reproducible code.
+>>
+>>
+>> --
+>> Statistics & Software Consulting
+>> GKX Group, GKX Associates Inc.
+>> tel: 1-877-GKX-GROUP
+>> email: ggrothendieck at gmail.com
+>
+>
+
+
+From er|nm@hodge@@ @end|ng |rom gm@||@com  Wed Dec  9 20:17:51 2026
+From: er|nm@hodge@@ @end|ng |rom gm@||@com (Erin Hodgess)
+Date: Wed, 9 Dec 2026 12:17:51 -0700
+Subject: [R] Trouble loading libraries
+Message-ID: <CACxE24mOQ2MSoFFDpqq7ohXr78MfsmLvmJUCip3XPvdsnYKftw@mail.gmail.com>
+
+Hello!
+
+I had trouble loading the caret package on Sunday on R-4.6.1.  I downloaded
+R-4.6.2 and got the same error message.
+caret.dll not designed to run on Windows or contains an error.
+
+I restarted, same thing.  I uninstalled R-4.6.2 and re-installed it today.
+I tried with another package, same thing, from CLI with no-restore.
+Here is the R error message.
+
+> library(BSDA)
+Loading required package: lattice
+Error: package or namespace load failed for 'BSDA' in inDL(x,
+as.logical(local), as.logical(now), ...):
+ unable to load shared object
+'C:/Users/erinm/AppData/Local/R/win-library/4.6/class/libs/x64/class.dll':
+  LoadLibrary failure:  An Application Control policy has blocked this file.
+>
+Has anyone else run into this issue, please?
+
+Thank you,
+Erin
+
+Erin Hodgess, PhD
+mailto: erinm.hodgess at gmail.com
+
+	[[alternative HTML version deleted]]
+
+
+From kry|ov@r00t @end|ng |rom gm@||@com  Wed Dec  9 20:33:37 2026
+From: kry|ov@r00t @end|ng |rom gm@||@com (Ivan Krylov)
+Date: Wed, 9 Dec 2026 22:33:37 +0300
+Subject: [R] Trouble loading libraries
+In-Reply-To: <CACxE24mOQ2MSoFFDpqq7ohXr78MfsmLvmJUCip3XPvdsnYKftw@mail.gmail.com>
+References: <CACxE24mOQ2MSoFFDpqq7ohXr78MfsmLvmJUCip3XPvdsnYKftw@mail.gmail.com>
+Message-ID: <20261209223337.2d4d7be0@Tarkus>
+
+? Wed, 9 Dec 2026 12:17:51 -0700
+Erin Hodgess <erinm.hodgess at gmail.com> ?????:
+
+> 'C:/Users/erinm/AppData/Local/R/win-library/4.6/class/libs/x64/class.dll':
+>   LoadLibrary failure:  An Application Control policy has blocked
+> this file.
+
+The sessionInfo() output could be useful here. Is this on a personal or
+a university-issued computer?
+
+"Application Control policy" hints that this might be due to Windows
+11's "Smart App Control" preventing unsigned dynamic libraries from
+being loaded [*]. If this is the case, going to Windows Security -> App
+& browser control -> Smart App Control and either adding an exception
+for the R library or turning it off completely should help.
+
+If this is a university-issued computer, the problem could also be due
+to "App Control for Business", for which there's no easy solution.
+
+-- 
+Best regards,
+Ivan
+
+https://learn.microsoft.com/en-us/answers/questions/6075657/how-to-fix-vscode-exe-file-blocked-by-windows-appl
+
+
+From er|nm@hodge@@ @end|ng |rom gm@||@com  Wed Dec  9 20:39:01 2026
+From: er|nm@hodge@@ @end|ng |rom gm@||@com (Erin Hodgess)
+Date: Wed, 9 Dec 2026 12:39:01 -0700
+Subject: [R] Trouble loading libraries
+In-Reply-To: <20261209223337.2d4d7be0@Tarkus>
+References: <CACxE24mOQ2MSoFFDpqq7ohXr78MfsmLvmJUCip3XPvdsnYKftw@mail.gmail.com>
+ <20261209223337.2d4d7be0@Tarkus>
+Message-ID: <CACxE24=kDyN7O4OPW2Djm13T8C57m5UhzNtr13HJ04caoZE7DQ@mail.gmail.com>
+
+Thank you for your answer.
+
+This is a personal laptop.
+
+It worked like a charm!
+
+Thank you so much!
+
+Erin Hodgess, PhD
+mailto: erinm.hodgess at gmail.com
+
+
+On Wed, Dec 9, 2026 at 12:33?PM Ivan Krylov <krylov.r00t at gmail.com> wrote:
+
+> ? Wed, 9 Dec 2026 12:17:51 -0700
+> Erin Hodgess <erinm.hodgess at gmail.com> ?????:
+>
+> >
+> 'C:/Users/erinm/AppData/Local/R/win-library/4.6/class/libs/x64/class.dll':
+> >   LoadLibrary failure:  An Application Control policy has blocked
+> > this file.
+>
+> The sessionInfo() output could be useful here. Is this on a personal or
+> a university-issued computer?
+>
+> "Application Control policy" hints that this might be due to Windows
+> 11's "Smart App Control" preventing unsigned dynamic libraries from
+> being loaded [*]. If this is the case, going to Windows Security -> App
+> & browser control -> Smart App Control and either adding an exception
+> for the R library or turning it off completely should help.
+>
+> If this is a university-issued computer, the problem could also be due
+> to "App Control for Business", for which there's no easy solution.
+>
+> --
+> Best regards,
+> Ivan
+>
+>
+> https://learn.microsoft.com/en-us/answers/questions/6075657/how-to-fix-vscode-exe-file-blocked-by-windows-appl
+>
+
+	[[alternative HTML version deleted]]
+
+
